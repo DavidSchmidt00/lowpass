@@ -432,7 +432,7 @@ export function BriefingApp({
                   </div>
                   {briefing && (
                     <p className="font-mono-meta text-xs text-[var(--muted)]">
-                      {briefing.model} · {briefing.signals.length} Signale · {briefing.deepDives.length} Deep Dives
+                      {briefing.model} · {briefing.signals.length} Themen · {briefing.deepDives.length} Deep Dives
                     </p>
                   )}
                 </div>
@@ -485,7 +485,7 @@ export function BriefingApp({
                 {/* Section 1: Signals */}
                 <section className="space-y-1">
                   <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--muted)] pb-3 border-b border-[var(--border)]">
-                    Signale des Tages
+                    Themen des Tages
                   </h2>
 
                   <div className="divide-y divide-[var(--border)]">
