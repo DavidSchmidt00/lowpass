@@ -28,7 +28,7 @@ import type {
   PreferenceProfile,
 } from "@/lib/types";
 import { BookmarkButton, type BookmarkableArticle } from "./BookmarkButton";
-import { DeepDivePanel } from "./DeepDivePanel";
+import { DeepDivePanel, type PendingDeepDiveArticle } from "./DeepDivePanel";
 import { IngestModal, type ReferenceArticle } from "./IngestModal";
 import { PushSettingsCard, type BeforeInstallPromptEvent } from "./PushSettingsCard";
 
@@ -110,6 +110,7 @@ export function BriefingApp({
 
   // Deep dive panel state
   const [activeDeepDive, setActiveDeepDive] = useState<DeepDive | null>(null);
+  const [pendingDeepDive, setPendingDeepDive] = useState<PendingDeepDiveArticle | null>(null);
   const [deepDiveLoading, setDeepDiveLoading] = useState(false);
 
   // Ingest modal state
@@ -526,6 +527,12 @@ export function BriefingApp({
     summary: string;
   }) {
     setActiveDeepDive(null);
+    setPendingDeepDive({
+      title: article.title,
+      feedName: article.feedName,
+      score: article.score,
+      link: article.link,
+    });
     setDeepDiveLoading(true);
     try {
       const res = await fetch("/api/deep-dive", {
@@ -548,6 +555,7 @@ export function BriefingApp({
       }
     } finally {
       setDeepDiveLoading(false);
+      setPendingDeepDive(null);
     }
   }
 
@@ -1702,9 +1710,11 @@ export function BriefingApp({
 
       <DeepDivePanel
         deepDive={activeDeepDive}
+        pendingArticle={pendingDeepDive}
         loading={deepDiveLoading}
         onClose={() => {
           setActiveDeepDive(null);
+          setPendingDeepDive(null);
           setDeepDiveLoading(false);
         }}
       />
