@@ -25,6 +25,7 @@ export async function fetchArticles(opts?: {
   sort?: "score" | "date" | "source";
   page?: number;
   search?: string;
+  liked?: boolean;
 }): Promise<{ articles: Article[]; topics: string[] }> {
   const params = new URLSearchParams();
   if (opts?.minScore !== undefined) params.set("score", String(opts.minScore));
@@ -32,6 +33,7 @@ export async function fetchArticles(opts?: {
   if (opts?.feed) params.set("feed", opts.feed);
   if (opts?.sort) params.set("sort", opts.sort);
   if (opts?.page && opts.page > 1) params.set("page", String(opts.page));
+  if (opts?.liked) params.set("liked", "true");
 
   const endpoint = opts?.search
     ? `/search?q=${encodeURIComponent(opts.search)}&${params.toString()}`
@@ -115,6 +117,25 @@ export async function sendFeedback(
   action: "like" | "dislike"
 ): Promise<void> {
   await nsFetch(`/api/v1/feedback/${articleId}/${action}`, { method: "POST" });
+}
+
+export async function collectNewscopeFeedback(): Promise<Record<number, "like" | "dislike">> {
+  const results = await Promise.allSettled([
+    fetchArticles({ minScore: 0, sort: "date", page: 1 }),
+    fetchArticles({ minScore: 0, sort: "score", page: 1 }),
+    fetchArticles({ minScore: 0, liked: true, page: 1 }),
+  ]);
+
+  const votes: Record<number, "like" | "dislike"> = {};
+  for (const res of results) {
+    if (res.status !== "fulfilled") continue;
+    for (const art of res.value.articles) {
+      if (art.feedback) {
+        votes[art.id] = art.feedback;
+      }
+    }
+  }
+  return votes;
 }
 
 export async function extractAndGetContent(articleId: number): Promise<string> {

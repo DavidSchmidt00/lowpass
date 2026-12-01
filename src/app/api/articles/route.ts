@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { fetchArticles } from "@/lib/newscope";
+import { mergeFeedbackMap } from "@/lib/store";
 
 export async function GET(req: Request) {
   if (!(await isAuthenticated())) {
@@ -27,7 +28,17 @@ export async function GET(req: Request) {
       search,
     });
 
-    return NextResponse.json(data);
+    const nsVotes: Record<number, "like" | "dislike"> = {};
+    for (const art of data.articles) {
+      if (art.feedback) nsVotes[art.id] = art.feedback;
+    }
+    const feedbackMap = mergeFeedbackMap(nsVotes);
+    const articles = data.articles.map((art) => ({
+      ...art,
+      feedback: art.feedback ?? feedbackMap[art.id] ?? null,
+    }));
+
+    return NextResponse.json({ articles, topics: data.topics, feedbackMap });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to load articles";
     return NextResponse.json({ error: message }, { status: 500 });

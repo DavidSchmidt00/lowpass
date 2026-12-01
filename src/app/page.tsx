@@ -1,5 +1,13 @@
 import { isAuthEnabled, isAuthenticated } from "@/lib/auth";
-import { getBriefing, getTodayDateStr, listBriefingDates } from "@/lib/store";
+import { collectNewscopeFeedback } from "@/lib/newscope";
+import {
+  getBriefing,
+  getFeedbackMap,
+  getTodayDateStr,
+  hasFeedbackFile,
+  listBriefingDates,
+  mergeFeedbackMap,
+} from "@/lib/store";
 import { BriefingApp } from "@/components/BriefingApp";
 import { LoginGate } from "@/components/LoginGate";
 
@@ -15,11 +23,22 @@ export default async function HomePage() {
   const dates = listBriefingDates();
   const initialBriefing = getBriefing(today);
 
+  let initialFeedback = getFeedbackMap();
+  if (!hasFeedbackFile()) {
+    try {
+      const recovered = await collectNewscopeFeedback();
+      initialFeedback = mergeFeedbackMap(recovered);
+    } catch {
+      // ignore if Newscope is momentarily unavailable
+    }
+  }
+
   return (
     <BriefingApp
       initialToday={today}
       initialDates={dates}
       initialBriefing={initialBriefing}
+      initialFeedback={initialFeedback}
       authEnabled={isAuthEnabled()}
     />
   );

@@ -31,6 +31,7 @@ interface BriefingAppProps {
   initialToday: string;
   initialDates: string[];
   initialBriefing: DailyBriefing | null;
+  initialFeedback: Record<number, "like" | "dislike">;
   authEnabled: boolean;
 }
 
@@ -60,6 +61,7 @@ export function BriefingApp({
   initialToday,
   initialDates,
   initialBriefing,
+  initialFeedback,
   authEnabled,
 }: BriefingAppProps) {
   const [tab, setTab] = useState<Tab>("briefing");
@@ -73,7 +75,8 @@ export function BriefingApp({
   const [briefingError, setBriefingError] = useState("");
 
   // Feedback map (articleId -> like/dislike)
-  const [feedbackMap, setFeedbackMap] = useState<Record<number, "like" | "dislike">>({});
+  const [feedbackMap, setFeedbackMap] =
+    useState<Record<number, "like" | "dislike">>(initialFeedback);
 
   // Feed state
   const [articles, setArticles] = useState<Article[]>([]);
@@ -150,6 +153,9 @@ export function BriefingApp({
     const data = await res.json();
     setBriefing(data.briefing);
     setDates(data.dates || []);
+    if (data.feedbackMap) {
+      setFeedbackMap((prev) => ({ ...prev, ...data.feedbackMap }));
+    }
   }
 
   async function handleGenerateBriefing() {
@@ -165,6 +171,9 @@ export function BriefingApp({
       setBriefing(data.briefing);
       setDates(data.dates || []);
       setSelectedDate(data.date || today);
+      if (data.feedbackMap) {
+        setFeedbackMap((prev) => ({ ...prev, ...data.feedbackMap }));
+      }
     } catch {
       setBriefingError("Netzwerkfehler beim Generieren.");
     } finally {
@@ -183,10 +192,14 @@ export function BriefingApp({
       if (searchQuery.trim()) params.set("search", searchQuery.trim());
       const res = await fetch(`/api/articles?${params.toString()}`);
       if (!res.ok) return;
-      const data = (await res.json()) as { articles: Article[]; topics: string[] };
+      const data = (await res.json()) as {
+        articles: Article[];
+        topics: string[];
+        feedbackMap?: Record<number, "like" | "dislike">;
+      };
       setArticles(data.articles || []);
       if (data.topics?.length) setTopics(data.topics);
-      const nextFb: Record<number, "like" | "dislike"> = {};
+      const nextFb: Record<number, "like" | "dislike"> = { ...(data.feedbackMap || {}) };
       for (const a of data.articles || []) {
         if (a.feedback) nextFb[a.id] = a.feedback;
       }
@@ -231,12 +244,93 @@ export function BriefingApp({
   }, [tab, loadArticles, loadSetup]);
 
   async function handleFeedback(articleId: number, action: "like" | "dislike") {
+    const prevVote = feedbackMap[articleId];
+    if (prevVote === action) return;
+
     setFeedbackMap((prev) => ({ ...prev, [articleId]: action }));
-    await fetch("/api/feedback", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ articleId, action }),
-    }).catch(() => {});
+    try {
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ articleId, action }),
+      });
+      if (!res.ok) {
+        throw new Error("Feedback request failed");
+      }
+      const data = (await res.json().catch(() => null)) as {
+        feedbackMap?: Record<number, "like" | "dislike">;
+      } | null;
+      if (data?.feedbackMap) {
+        setFeedbackMap((prev) => ({ ...prev, ...data.feedbackMap }));
+      }
+    } catch {
+      setFeedbackMap((prev) => {
+        const next = { ...prev };
+        if (prevVote) {
+          next[articleId] = prevVote;
+        } else {
+          delete next[articleId];
+        }
+        return next;
+      });
+    }
+  }
+
+  function renderArticleActions(
+    fb: "like" | "dislike" | null | undefined,
+    article: {
+      id: number;
+      title: string;
+      link: string;
+      feedName: string;
+      score: number;
+      summary: string;
+    }
+  ) {
+    return (
+      <div
+        className={`flex items-center gap-1 transition-opacity ${
+          fb ? "opacity-100" : "opacity-70 sm:opacity-40 group-hover:opacity-100"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => handleFeedback(article.id, "like")}
+          aria-pressed={fb === "like"}
+          className={`p-1 rounded transition-colors cursor-pointer ${
+            fb === "like"
+              ? "text-[var(--positive)]"
+              : "text-[var(--muted)] hover:text-[var(--text)]"
+          }`}
+          title="Mehr davon"
+          aria-label="Mehr davon"
+        >
+          <ArrowUp className="w-3.5 h-3.5" strokeWidth={fb === "like" ? 2.25 : 1.5} />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleFeedback(article.id, "dislike")}
+          aria-pressed={fb === "dislike"}
+          className={`p-1 rounded transition-colors cursor-pointer ${
+            fb === "dislike"
+              ? "text-[var(--negative)]"
+              : "text-[var(--muted)] hover:text-[var(--text)]"
+          }`}
+          title="Weniger davon"
+          aria-label="Weniger davon"
+        >
+          <ArrowDown className="w-3.5 h-3.5" strokeWidth={fb === "dislike" ? 2.25 : 1.5} />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleOpenDeepDive(article)}
+          className="ml-1 inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
+        >
+          <BookOpen className="w-3.5 h-3.5" strokeWidth={1.5} />
+          <span className="hidden sm:inline">Deep Dive</span>
+        </button>
+      </div>
+    );
   }
 
   async function handleOpenDeepDive(article: {
@@ -507,51 +601,14 @@ export function BriefingApp({
                               <span>{sig.source}</span>
                             </div>
 
-                            <div className="flex items-center gap-1 opacity-70 sm:opacity-40 group-hover:opacity-100 transition-opacity">
-                              <button
-                                type="button"
-                                onClick={() => handleFeedback(sig.articleId, "like")}
-                                className={`p-1 rounded transition-colors cursor-pointer ${
-                                  fb === "like"
-                                    ? "text-[var(--positive)] opacity-100"
-                                    : "text-[var(--muted)] hover:text-[var(--text)]"
-                                }`}
-                                title="Mehr davon"
-                                aria-label="Mehr davon"
-                              >
-                                <ArrowUp className="w-3.5 h-3.5" strokeWidth={1.5} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleFeedback(sig.articleId, "dislike")}
-                                className={`p-1 rounded transition-colors cursor-pointer ${
-                                  fb === "dislike"
-                                    ? "text-[var(--negative)] opacity-100"
-                                    : "text-[var(--muted)] hover:text-[var(--text)]"
-                                }`}
-                                title="Weniger davon"
-                                aria-label="Weniger davon"
-                              >
-                                <ArrowDown className="w-3.5 h-3.5" strokeWidth={1.5} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleOpenDeepDive({
-                                    id: sig.articleId,
-                                    title: sig.title,
-                                    link: sig.link,
-                                    feedName: sig.source,
-                                    score: sig.score,
-                                    summary: sig.tldr,
-                                  })
-                                }
-                                className="ml-1 inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
-                              >
-                                <BookOpen className="w-3.5 h-3.5" strokeWidth={1.5} />
-                                <span className="hidden sm:inline">Deep Dive</span>
-                              </button>
-                            </div>
+                            {renderArticleActions(fb, {
+                              id: sig.articleId,
+                              title: sig.title,
+                              link: sig.link,
+                              feedName: sig.source,
+                              score: sig.score,
+                              summary: sig.tldr,
+                            })}
                           </div>
 
                           <h3 className="text-[16px] font-medium leading-snug tracking-tight">
@@ -722,40 +779,7 @@ export function BriefingApp({
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1 opacity-70 sm:opacity-40 group-hover:opacity-100 transition-opacity">
-                          <button
-                            type="button"
-                            onClick={() => handleFeedback(art.id, "like")}
-                            className={`p-1 rounded cursor-pointer ${
-                              fb === "like"
-                                ? "text-[var(--positive)] opacity-100"
-                                : "text-[var(--muted)] hover:text-[var(--text)]"
-                            }`}
-                            title="Mehr davon"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleFeedback(art.id, "dislike")}
-                            className={`p-1 rounded cursor-pointer ${
-                              fb === "dislike"
-                                ? "text-[var(--negative)] opacity-100"
-                                : "text-[var(--muted)] hover:text-[var(--text)]"
-                            }`}
-                            title="Weniger davon"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDeepDive(art)}
-                            className="ml-1 inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
-                          >
-                            <BookOpen className="w-3.5 h-3.5" strokeWidth={1.5} />
-                            <span className="hidden sm:inline">Deep Dive</span>
-                          </button>
-                        </div>
+                        {renderArticleActions(fb, art)}
                       </div>
 
                       <h3 className="text-[15px] font-medium leading-snug">

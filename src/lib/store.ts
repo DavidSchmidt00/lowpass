@@ -12,6 +12,7 @@ const BRIEFINGS_DIR = path.join(DATA_DIR, "briefings");
 const DEEP_DIVES_DIR = path.join(DATA_DIR, "deep-dives");
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const REFERENCES_FILE = path.join(DATA_DIR, "references.json");
+const FEEDBACK_FILE = path.join(DATA_DIR, "feedback.json");
 
 function ensureDirs() {
   fs.mkdirSync(BRIEFINGS_DIR, { recursive: true });
@@ -139,4 +140,58 @@ export function deleteReference(id: string): ReferenceArticle[] {
   const next = existing.filter((r) => r.id !== id);
   writeReferencesFile(next);
   return next;
+}
+
+export type FeedbackMap = Record<number, "like" | "dislike">;
+
+export function hasFeedbackFile(): boolean {
+  return fs.existsSync(FEEDBACK_FILE);
+}
+
+export function getFeedbackMap(): FeedbackMap {
+  ensureDirs();
+  if (!fs.existsSync(FEEDBACK_FILE)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(FEEDBACK_FILE, "utf-8")) as Record<string, unknown>;
+    const map: FeedbackMap = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const id = Number(k);
+      if (Number.isFinite(id) && (v === "like" || v === "dislike")) {
+        map[id] = v;
+      }
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+function writeFeedbackFile(map: FeedbackMap): void {
+  ensureDirs();
+  const tmpPath = `${FEEDBACK_FILE}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(map, null, 2), "utf-8");
+  fs.renameSync(tmpPath, FEEDBACK_FILE);
+}
+
+export function saveFeedback(articleId: number, action: "like" | "dislike"): FeedbackMap {
+  const current = getFeedbackMap();
+  current[articleId] = action;
+  writeFeedbackFile(current);
+  return current;
+}
+
+export function mergeFeedbackMap(entries: FeedbackMap): FeedbackMap {
+  const current = getFeedbackMap();
+  let changed = !hasFeedbackFile();
+  for (const [k, v] of Object.entries(entries)) {
+    const id = Number(k);
+    if (Number.isFinite(id) && (v === "like" || v === "dislike") && current[id] !== v) {
+      current[id] = v;
+      changed = true;
+    }
+  }
+  if (changed) {
+    writeFeedbackFile(current);
+  }
+  return current;
 }

@@ -4,6 +4,7 @@ import { generateDailyBriefing } from "@/lib/gemini";
 import { fetchArticles, getPreferences } from "@/lib/newscope";
 import {
   getBriefing,
+  getFeedbackMap,
   getSettings,
   getTodayDateStr,
   listBriefingDates,
@@ -34,6 +35,7 @@ export async function GET(req: Request) {
     date: requestedDate,
     dates,
     briefing,
+    feedbackMap: getFeedbackMap(),
   });
 }
 
@@ -67,6 +69,7 @@ export async function POST(req: Request) {
       date: today,
       dates: listBriefingDates(),
       briefing,
+      feedbackMap: getFeedbackMap(),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to generate briefing";
