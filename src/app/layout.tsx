@@ -4,7 +4,6 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Briefing — AI & SDLC",
   description: "Minimalistisches tägliches Briefing für AI, LLMs, Coding Tools & SDLC.",
-  manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, BellOff, Send, Smartphone } from "lucide-react";
+import { Bell, BellOff, Download, Send, Smartphone } from "lucide-react";
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -17,6 +22,8 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 export function PushSettingsCard() {
   const [supported, setSupported] = useState(false);
   const [isIosBrowser, setIsIosBrowser] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [subscribed, setSubscribed] = useState(false);
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [deviceCount, setDeviceCount] = useState<number>(0);
@@ -27,10 +34,17 @@ export function PushSettingsCard() {
   useEffect(() => {
     const ua = navigator.userAgent || "";
     const isIos = /iPad|iPhone|iPod/.test(ua);
-    const isStandalone =
+    const standalone =
       window.matchMedia?.("(display-mode: standalone)").matches ||
       Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-    setIsIosBrowser(isIos && !isStandalone);
+    setIsStandalone(standalone);
+    setIsIosBrowser(isIos && !standalone);
+
+    const onBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
 
     const canPush =
       typeof window !== "undefined" &&
@@ -39,26 +53,40 @@ export function PushSettingsCard() {
       "Notification" in window;
     setSupported(canPush);
 
-    if (!canPush) return;
+    if (canPush) {
+      void (async () => {
+        try {
+          const reg = await navigator.serviceWorker.register("/sw.js");
+          const existing = await reg.pushManager.getSubscription();
+          if (existing) {
+            setSubscribed(true);
+            setEndpoint(existing.endpoint);
+          }
+          const res = await fetch("/api/push");
+          if (res.ok) {
+            const data = (await res.json()) as { subscriptionCount?: number };
+            setDeviceCount(data.subscriptionCount ?? 0);
+          }
+        } catch {
+          // ignore registration errors on unsupported origins
+        }
+      })();
+    }
 
-    void (async () => {
-      try {
-        const reg = await navigator.serviceWorker.register("/sw.js");
-        const existing = await reg.pushManager.getSubscription();
-        if (existing) {
-          setSubscribed(true);
-          setEndpoint(existing.endpoint);
-        }
-        const res = await fetch("/api/push");
-        if (res.ok) {
-          const data = (await res.json()) as { subscriptionCount?: number };
-          setDeviceCount(data.subscriptionCount ?? 0);
-        }
-      } catch {
-        // ignore registration errors on unsupported origins
-      }
-    })();
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    };
   }, []);
+
+  async function handleInstallApp() {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === "accepted") {
+      setInstallPrompt(null);
+      setStatusMsg("App wird installiert…");
+    }
+  }
 
   async function handleSubscribe() {
     setBusy(true);
@@ -190,6 +218,16 @@ export function PushSettingsCard() {
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2 pt-1">
+          {installPrompt && !isStandalone && (
+            <button
+              type="button"
+              onClick={handleInstallApp}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded border border-[var(--accent)]/60 bg-[var(--accent)]/15 text-[var(--text)] hover:bg-[var(--accent)]/25 transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[var(--accent)]" strokeWidth={1.75} />
+              Als App installieren
+            </button>
+          )}
           {!subscribed ? (
             <button
               type="button"
