@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import type { DeepDive } from "@/lib/types";
+import { getRelevance } from "@/lib/relevance";
 
 export interface PendingDeepDiveArticle {
   title: string;
@@ -80,9 +81,14 @@ function DeepDiveLoadingView({
       {pendingArticle && (
         <header className="space-y-2">
           <div className="flex items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
-            <span className={pendingArticle.score >= 8.5 ? "text-[var(--accent)]" : ""}>
-              {pendingArticle.score.toFixed(1)}
-            </span>
+            {(() => {
+              const rel = getRelevance(pendingArticle.score);
+              return (
+                <span className={rel.badgeClass} title={rel.tooltip}>
+                  {rel.label}
+                </span>
+              );
+            })()}
             <span>·</span>
             <span>{pendingArticle.feedName}</span>
           </div>
@@ -367,9 +373,14 @@ export function DeepDivePanel({
           <article className="deep-dive-content py-6 space-y-7">
             <header className="space-y-2">
               <div className="flex items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
-                <span className={deepDive.score >= 8.5 ? "text-[var(--accent)]" : ""}>
-                  {deepDive.score.toFixed(1)}
-                </span>
+                {(() => {
+                  const rel = getRelevance(deepDive.score);
+                  return (
+                    <span className={rel.badgeClass} title={rel.tooltip}>
+                      {rel.label}
+                    </span>
+                  );
+                })()}
                 <span>·</span>
                 <span>{deepDive.source}</span>
               </div>

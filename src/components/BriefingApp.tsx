@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
@@ -12,6 +13,8 @@ import {
   Check,
   LogOut,
   Newspaper,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   Rss,
@@ -27,6 +30,11 @@ import type {
   FeedItem,
   PreferenceProfile,
 } from "@/lib/types";
+import {
+  BRIEFING_MIN_SCORE_OPTIONS,
+  FEED_RELEVANCE_FILTERS,
+  getRelevance,
+} from "@/lib/relevance";
 import { BookmarkButton, type BookmarkableArticle } from "./BookmarkButton";
 import { DeepDivePanel, type PendingDeepDiveArticle } from "./DeepDivePanel";
 import { IngestModal, type ReferenceArticle } from "./IngestModal";
@@ -64,8 +72,10 @@ function formatRelativeTime(iso: string): string {
   if (!iso) return "";
   const ms = Date.now() - new Date(iso).getTime();
   if (Number.isNaN(ms) || ms < 0) return "";
-  const hours = Math.floor(ms / 3_600_000);
-  if (hours < 1) return "gerade";
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return "gerade";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   return `${days}d`;
@@ -103,10 +113,18 @@ export function BriefingApp({
   // Feed state
   const [articles, setArticles] = useState<Article[]>([]);
   const [topics, setTopics] = useState<string[]>([]);
+  const [feedOptions, setFeedOptions] = useState<string[]>([]);
   const [feedLoading, setFeedLoading] = useState(false);
-  const [minScore, setMinScore] = useState(6);
+  const [feedLoadingMore, setFeedLoadingMore] = useState(false);
+  const [minScore, setMinScore] = useState(5);
+  const [feedSort, setFeedSort] = useState<"date" | "score">("date");
+  const [selectedFeed, setSelectedFeed] = useState("");
   const [selectedTopic, setSelectedTopic] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [feedPage, setFeedPage] = useState(1);
+  const [feedHasMore, setFeedHasMore] = useState(false);
+  const [feedTotalCount, setFeedTotalCount] = useState(0);
 
   // Deep dive panel state
   const [activeDeepDive, setActiveDeepDive] = useState<DeepDive | null>(null);
@@ -130,6 +148,9 @@ export function BriefingApp({
   const [newFeedUrl, setNewFeedUrl] = useState("");
   const [setupSaving, setSetupSaving] = useState(false);
   const [setupSavedNotice, setSetupSavedNotice] = useState(false);
+  const [setupRefreshing, setSetupRefreshing] = useState(false);
+  const [fetchingFeedId, setFetchingFeedId] = useState<number | null>(null);
+  const [togglingFeedId, setTogglingFeedId] = useState<number | null>(null);
 
   // Theme state (default: dark)
   const [scheme, setScheme] = useState<ColorSchemeOption>("dark");
@@ -204,49 +225,87 @@ export function BriefingApp({
     }
   }
 
-  const loadArticles = useCallback(async () => {
-    setFeedLoading(true);
-    try {
-      const params = new URLSearchParams({
-        minScore: String(minScore),
-        sort: "score",
-      });
-      if (selectedTopic) params.set("topic", selectedTopic);
-      if (searchQuery.trim()) params.set("search", searchQuery.trim());
-      const res = await fetch(`/api/articles?${params.toString()}`);
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        articles: Article[];
-        topics: string[];
-        feedbackMap?: Record<number, "like" | "dislike">;
-      };
-      setArticles(data.articles || []);
-      if (data.topics?.length) setTopics(data.topics);
-      const nextFb: Record<number, "like" | "dislike"> = { ...(data.feedbackMap || {}) };
-      for (const a of data.articles || []) {
-        if (a.feedback) nextFb[a.id] = a.feedback;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const loadArticles = useCallback(
+    async (page = 1, append = false) => {
+      if (append) {
+        setFeedLoadingMore(true);
+      } else {
+        setFeedLoading(true);
       }
-      setFeedbackMap((prev) => ({ ...prev, ...nextFb }));
-    } finally {
-      setFeedLoading(false);
-    }
-  }, [minScore, selectedTopic, searchQuery]);
+      try {
+        const params = new URLSearchParams({
+          minScore: String(minScore),
+          sort: feedSort,
+          page: String(page),
+        });
+        if (selectedTopic) params.set("topic", selectedTopic);
+        if (selectedFeed) params.set("feed", selectedFeed);
+        if (debouncedSearch) params.set("search", debouncedSearch);
+        const res = await fetch(`/api/articles?${params.toString()}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          articles: Article[];
+          topics: string[];
+          feeds?: string[];
+          hasMore?: boolean;
+          totalCount?: number;
+          page?: number;
+          feedbackMap?: Record<number, "like" | "dislike">;
+        };
+        const incoming = data.articles || [];
+        if (append) {
+          setArticles((prev) => {
+            const seen = new Set(prev.map((a) => a.id));
+            return [...prev, ...incoming.filter((a) => !seen.has(a.id))];
+          });
+        } else {
+          setArticles(incoming);
+        }
+        setFeedPage(data.page || page);
+        setFeedHasMore(Boolean(data.hasMore));
+        setFeedTotalCount(data.totalCount ?? incoming.length);
+        if (data.topics?.length) setTopics(data.topics);
+        if (data.feeds?.length) setFeedOptions(data.feeds);
+        const nextFb: Record<number, "like" | "dislike"> = { ...(data.feedbackMap || {}) };
+        for (const a of incoming) {
+          if (a.feedback) nextFb[a.id] = a.feedback;
+        }
+        setFeedbackMap((prev) => ({ ...prev, ...nextFb }));
+      } finally {
+        setFeedLoading(false);
+        setFeedLoadingMore(false);
+      }
+    },
+    [minScore, feedSort, selectedTopic, selectedFeed, debouncedSearch]
+  );
 
   const loadSetup = useCallback(async () => {
-    const [setupRes, ingestRes] = await Promise.all([
-      fetch("/api/setup"),
-      fetch("/api/ingest"),
-    ]);
-    if (setupRes.ok) {
-      const data = await setupRes.json();
-      setPrefs(data.preferences);
-      setPrefDraft(data.preferences?.summary || "");
-      setFeeds(data.feeds || []);
-      if (data.settings) setSettings(data.settings);
-    }
-    if (ingestRes.ok) {
-      const ingestData = await ingestRes.json();
-      setReferences(ingestData.references || []);
+    setSetupRefreshing(true);
+    try {
+      const [setupRes, ingestRes] = await Promise.all([
+        fetch("/api/setup"),
+        fetch("/api/ingest"),
+      ]);
+      if (setupRes.ok) {
+        const data = await setupRes.json();
+        setPrefs(data.preferences);
+        setPrefDraft(data.preferences?.summary || "");
+        setFeeds(data.feeds || []);
+        if (data.settings) setSettings(data.settings);
+      }
+      if (ingestRes.ok) {
+        const ingestData = await ingestRes.json();
+        setReferences(ingestData.references || []);
+      }
+    } finally {
+      setSetupRefreshing(false);
     }
   }, []);
 
@@ -608,6 +667,40 @@ export function BriefingApp({
     }
   }
 
+  async function handleToggleFeed(feed: FeedItem) {
+    setTogglingFeedId(feed.id);
+    try {
+      const res = await fetch("/api/setup", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: feed.id, enabled: !feed.enabled }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFeeds(data.feeds || []);
+      }
+    } finally {
+      setTogglingFeedId(null);
+    }
+  }
+
+  async function handleFetchFeedNow(id: number) {
+    setFetchingFeedId(id);
+    try {
+      const res = await fetch("/api/setup", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action: "fetch" }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFeeds(data.feeds || []);
+      }
+    } finally {
+      setFetchingFeedId(null);
+    }
+  }
+
   async function handleDeleteReference(id: string) {
     const res = await fetch(`/api/ingest?id=${encodeURIComponent(id)}`, {
       method: "DELETE",
@@ -821,6 +914,7 @@ export function BriefingApp({
                   const fb = feedbackMap[heroSignal.articleId];
                   const read = isRead(heroSignal.link);
                   const focused = focusedSignalIdx === 0;
+                  const heroRel = getRelevance(heroSignal.score);
                   return (
                     <section className="space-y-2.5">
                       <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--accent)]">
@@ -839,8 +933,11 @@ export function BriefingApp({
                         <div className="space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0 font-mono-meta text-xs text-[var(--muted)]">
-                              <span className="px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium shrink-0">
-                                {heroSignal.score.toFixed(1)}
+                              <span
+                                className={`${heroRel.badgeClass} shrink-0`}
+                                title={heroRel.tooltip}
+                              >
+                                {heroRel.label}
                               </span>
                               <span className="truncate">{heroSignal.category}</span>
                               {read && (
@@ -916,6 +1013,7 @@ export function BriefingApp({
                         const fb = feedbackMap[sig.articleId];
                         const read = isRead(sig.link);
                         const focused = focusedSignalIdx === globalIdx;
+                        const sigRel = getRelevance(sig.score);
                         return (
                           <article
                             key={`${sig.articleId}-${sig.title}`}
@@ -932,13 +1030,10 @@ export function BriefingApp({
                               <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 min-w-0 font-mono-meta text-xs text-[var(--muted)]">
                                   <span
-                                    className={
-                                      sig.score >= 8.5
-                                        ? "px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium shrink-0"
-                                        : "shrink-0"
-                                    }
+                                    className={`${sigRel.badgeClass} shrink-0`}
+                                    title={sigRel.tooltip}
                                   >
-                                    {sig.score.toFixed(1)}
+                                    {sigRel.label}
                                   </span>
                                   <span className="truncate">{sig.category}</span>
                                   {read && (
@@ -1013,6 +1108,7 @@ export function BriefingApp({
                     <div className="space-y-8">
                       {briefing.deepDives.map((dd) => {
                         const read = isRead(dd.link);
+                        const ddRel = getRelevance(dd.score);
                         return (
                           <article
                             key={dd.articleId}
@@ -1022,13 +1118,10 @@ export function BriefingApp({
                               <div className="flex items-center justify-between gap-4">
                                 <div className="flex items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
                                   <span
-                                    className={
-                                      dd.score >= 8.5
-                                        ? "px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium"
-                                        : ""
-                                    }
+                                    className={ddRel.badgeClass}
+                                    title={ddRel.tooltip}
                                   >
-                                    {dd.score.toFixed(1)}
+                                    {ddRel.label}
                                   </span>
                                   <span>·</span>
                                   <span>{dd.source}</span>
@@ -1114,119 +1207,197 @@ export function BriefingApp({
 
         {tab === "feed" && (
           <div className="space-y-6">
-            {/* Minimal Filter Bar */}
-            <div className="flex flex-wrap items-center gap-3 pb-4 border-b border-[var(--border)]">
-              <div className="flex items-center gap-1 font-mono-meta text-xs">
-                {[5, 6, 7, 8].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setMinScore(s)}
-                    className={`px-2 py-1 rounded transition-colors cursor-pointer ${
-                      minScore === s
-                        ? "bg-[var(--surface-hover)] text-[var(--text)]"
-                        : "text-[var(--muted)] hover:text-[var(--text)]"
-                    }`}
-                  >
-                    ≥{s}
-                  </button>
-                ))}
+            {/* Filter & Sort Controls */}
+            <div className="space-y-2.5 pb-4 border-b border-[var(--border)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1 text-xs">
+                  {FEED_RELEVANCE_FILTERS.map((opt) => (
+                    <button
+                      key={opt.minScore}
+                      type="button"
+                      onClick={() => setMinScore(opt.minScore)}
+                      className={`px-2.5 py-1 rounded transition-colors cursor-pointer ${
+                        minScore === opt.minScore
+                          ? "bg-[var(--surface-hover)] text-[var(--text)] font-medium"
+                          : "text-[var(--muted)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex rounded border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs">
+                  {(
+                    [
+                      ["date", "Neueste"],
+                      ["score", "Relevanz"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setFeedSort(val)}
+                      className={`px-2.5 py-0.5 rounded transition-colors cursor-pointer ${
+                        feedSort === val
+                          ? "bg-[var(--surface-hover)] text-[var(--text)] font-medium"
+                          : "text-[var(--muted)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <select
-                value={selectedTopic}
-                onChange={(e) => setSelectedTopic(e.target.value)}
-                aria-label="Thema filtern"
-                className="px-2.5 py-1 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
-              >
-                <option value="">Alle Themen</option>
-                {topics.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-2">
+                {feedOptions.length > 0 && (
+                  <select
+                    value={selectedFeed}
+                    onChange={(e) => setSelectedFeed(e.target.value)}
+                    aria-label="Quelle filtern"
+                    className="max-w-[200px] px-2.5 py-1 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                  >
+                    <option value="">Alle Quellen</option>
+                    {feedOptions.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                )}
 
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && loadArticles()}
-                placeholder="Suchen…"
-                className="flex-1 min-w-[160px] px-2.5 py-1 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--accent)]"
-              />
+                <select
+                  value={selectedTopic}
+                  onChange={(e) => setSelectedTopic(e.target.value)}
+                  aria-label="Thema filtern"
+                  className="max-w-[180px] px-2.5 py-1 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                >
+                  <option value="">Alle Themen</option>
+                  {topics.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      setDebouncedSearch(searchQuery.trim());
+                    }
+                  }}
+                  placeholder="Suchen…"
+                  className="flex-1 min-w-[160px] px-2.5 py-1 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+
+              {!feedLoading && articles.length > 0 && (
+                <p className="font-mono-meta text-[11px] text-[var(--muted)]">
+                  {feedTotalCount > articles.length
+                    ? `${articles.length} von ${feedTotalCount} Artikeln`
+                    : `${articles.length} Artikel`}
+                </p>
+              )}
             </div>
 
             {feedLoading ? (
               <p className="py-12 text-sm text-[var(--muted)]">Lade Artikel aus Newscope…</p>
             ) : articles.length === 0 ? (
-              <p className="py-12 text-sm text-[var(--muted)]">
-                Keine Artikel für diesen Filter gefunden.
-              </p>
+              <div className="py-12 space-y-3">
+                <p className="text-sm text-[var(--muted)]">
+                  Keine Artikel für diesen Filter gefunden.
+                </p>
+                {minScore > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setMinScore(0)}
+                    className="px-3 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                  >
+                    Alle Artikel anzeigen (inkl. niedrig bewertete)
+                  </button>
+                )}
+              </div>
             ) : (
-              <div className="divide-y divide-[var(--border)]">
-                {articles.map((art) => {
-                  const fb = feedbackMap[art.id] ?? art.feedback;
-                  const read = isRead(art.link);
-                  return (
-                    <article key={art.id} className="group py-4 space-y-1.5">
-                      <div className="flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
-                          <span
-                            className={
-                              art.score >= 8.5
-                                ? "px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium"
-                                : ""
-                            }
-                          >
-                            {art.score.toFixed(1)}
-                          </span>
-                          <span>·</span>
-                          <span>{art.feedName}</span>
-                          {art.published && (
-                            <>
-                              <span>·</span>
-                              <span>{formatRelativeTime(art.published)}</span>
-                            </>
-                          )}
-                          {read && (
-                            <Check
-                              className="w-3 h-3 text-[var(--positive)]"
-                              strokeWidth={2.25}
-                            />
-                          )}
+              <>
+                <div className="divide-y divide-[var(--border)]">
+                  {articles.map((art) => {
+                    const fb = feedbackMap[art.id] ?? art.feedback;
+                    const read = isRead(art.link);
+                    const artRel = getRelevance(art.score);
+                    return (
+                      <article key={art.id} className="group py-4 space-y-1.5">
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="flex flex-wrap items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
+                            <span
+                              className={artRel.badgeClass}
+                              title={artRel.tooltip}
+                            >
+                              {artRel.label}
+                            </span>
+                            <span>·</span>
+                            <span>{art.feedName}</span>
+                            {art.published && (
+                              <>
+                                <span>·</span>
+                                <span>{formatRelativeTime(art.published)}</span>
+                              </>
+                            )}
+                            {read && (
+                              <Check
+                                className="w-3 h-3 text-[var(--positive)]"
+                                strokeWidth={2.25}
+                              />
+                            )}
+                          </div>
+
+                          {renderArticleActions(fb, art)}
                         </div>
 
-                        {renderArticleActions(fb, art)}
-                      </div>
+                        <h3 className="text-[15px] font-medium leading-snug">
+                          <a
+                            href={art.link}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => markRead(art.link)}
+                            className={`inline-flex items-baseline gap-1.5 hover:text-[var(--accent)] transition-colors ${
+                              read ? "text-[var(--text-secondary)]" : "text-[var(--text)]"
+                            }`}
+                          >
+                            <span>{art.title}</span>
+                            <ArrowUpRight
+                              className="w-3.5 h-3.5 shrink-0 text-[var(--muted)] opacity-60 group-hover:opacity-100"
+                              strokeWidth={1.5}
+                            />
+                          </a>
+                        </h3>
 
-                      <h3 className="text-[15px] font-medium leading-snug">
-                        <a
-                          href={art.link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => markRead(art.link)}
-                          className={`inline-flex items-baseline gap-1.5 hover:text-[var(--accent)] transition-colors ${
-                            read ? "text-[var(--text-secondary)]" : "text-[var(--text)]"
-                          }`}
-                        >
-                          <span>{art.title}</span>
-                          <ArrowUpRight
-                            className="w-3.5 h-3.5 shrink-0 text-[var(--muted)] opacity-60 group-hover:opacity-100"
-                            strokeWidth={1.5}
-                          />
-                        </a>
-                      </h3>
+                        {art.summary && (
+                          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                            {art.summary}
+                          </p>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
 
-                      {art.summary && (
-                        <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                          {art.summary}
-                        </p>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
+                {feedHasMore && (
+                  <div className="pt-2 flex justify-center">
+                    <button
+                      type="button"
+                      disabled={feedLoadingMore}
+                      onClick={() => void loadArticles(feedPage + 1, true)}
+                      className="px-4 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)] disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      {feedLoadingMore ? "Lade weitere Artikel…" : "Mehr laden"}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -1329,18 +1500,20 @@ export function BriefingApp({
                     <article key={item.id} className="group py-4 space-y-2">
                       <div className="flex items-center justify-between gap-4">
                         <div className="flex flex-wrap items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
-                          {typeof item.score === "number" && (
-                            <>
-                              <span
-                                className={
-                                  item.score >= 8.5 ? "text-[var(--accent)] font-medium" : ""
-                                }
-                              >
-                                {item.score.toFixed(1)}
-                              </span>
-                              <span>·</span>
-                            </>
-                          )}
+                          {typeof item.score === "number" && (() => {
+                            const itemRel = getRelevance(item.score);
+                            return (
+                              <>
+                                <span
+                                  className={itemRel.badgeClass}
+                                  title={itemRel.tooltip}
+                                >
+                                  {itemRel.label}
+                                </span>
+                                <span>·</span>
+                              </>
+                            );
+                          })()}
                           <span>{item.source}</span>
                           <span>·</span>
                           <span>{formatRelativeTime(item.savedAt)}</span>
@@ -1483,18 +1656,25 @@ export function BriefingApp({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                 <label className="space-y-1 text-xs text-[var(--muted)]">
-                  <span>Min. Score fürs Briefing</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    step={0.5}
+                  <span>Min. Relevanz fürs Briefing</span>
+                  <select
                     value={settings.minScore}
                     onChange={(e) =>
                       setSettings((s) => ({ ...s, minScore: Number(e.target.value) || 6 }))
                     }
                     className="w-full px-2.5 py-1.5 text-sm rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
-                  />
+                  >
+                    {!BRIEFING_MIN_SCORE_OPTIONS.some((o) => o.value === settings.minScore) && (
+                      <option value={settings.minScore}>
+                        Benutzerdefiniert (≥ {settings.minScore})
+                      </option>
+                    )}
+                    {BRIEFING_MIN_SCORE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
                 <label className="space-y-1 text-xs text-[var(--muted)]">
@@ -1609,11 +1789,57 @@ export function BriefingApp({
               )}
             </section>
 
-            {/* Feeds Management */}
+            {/* Feeds Management & Health Check */}
             <section className="space-y-4">
-              <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--muted)]">
-                Quellen ({feeds.length})
-              </h2>
+              {(() => {
+                const errorFeeds = feeds.filter((f) => f.enabled && (f.errorCount > 0 || Boolean(f.lastError))).length;
+                const disabledFeeds = feeds.filter((f) => !f.enabled).length;
+                const healthyFeeds = feeds.filter(
+                  (f) => f.enabled && f.errorCount === 0 && !f.lastError && Boolean(f.lastFetched)
+                ).length;
+
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--muted)]">
+                        Quellen ({feeds.length})
+                      </h2>
+                      {feeds.length > 0 && (
+                        <div className="flex items-center gap-1.5 font-mono-meta text-[11px]">
+                          {healthyFeeds > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--positive)]/15 text-[var(--positive)]">
+                              {healthyFeeds} OK
+                            </span>
+                          )}
+                          {errorFeeds > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--negative)]/15 text-[var(--negative)]">
+                              {errorFeeds} Fehler
+                            </span>
+                          )}
+                          {disabledFeeds > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--muted)]">
+                              {disabledFeeds} pausiert
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void loadSetup()}
+                      disabled={setupRefreshing}
+                      className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${setupRefreshing ? "animate-spin" : ""}`}
+                        strokeWidth={1.5}
+                      />
+                      <span>Status prüfen</span>
+                    </button>
+                  </div>
+                );
+              })()}
 
               <form onSubmit={handleAddFeed} className="flex flex-col sm:flex-row gap-2">
                 <input
@@ -1641,28 +1867,120 @@ export function BriefingApp({
               </form>
 
               <div className="divide-y divide-[var(--border)]">
-                {feeds.map((f) => (
-                  <div
-                    key={f.id}
-                    className="py-3 flex items-center justify-between gap-4 text-sm"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[var(--text)] truncate">{f.title}</p>
-                      <p className="font-mono-meta text-xs text-[var(--muted)] truncate">
-                        {f.url}
-                      </p>
+                {feeds.map((f) => {
+                  const hasError = f.errorCount > 0 || Boolean(f.lastError);
+                  const isFetching = fetchingFeedId === f.id;
+                  const isToggling = togglingFeedId === f.id;
+
+                  const statusDotClass = !f.enabled
+                    ? "bg-[var(--muted)]/50"
+                    : hasError
+                      ? "bg-[var(--negative)]"
+                      : f.lastFetched
+                        ? "bg-[var(--positive)]"
+                        : "bg-[var(--accent)]/60";
+
+                  const statusLabel = !f.enabled
+                    ? "Pausiert"
+                    : hasError
+                      ? `${f.errorCount || 1} Fehler`
+                      : f.lastFetched
+                        ? "OK"
+                        : "Ausstehend";
+
+                  const statusBadgeClass = !f.enabled
+                    ? "text-[var(--muted)] bg-[var(--surface)] border border-[var(--border)]"
+                    : hasError
+                      ? "text-[var(--negative)] bg-[var(--negative)]/15"
+                      : f.lastFetched
+                        ? "text-[var(--positive)] bg-[var(--positive)]/15"
+                        : "text-[var(--muted)] bg-[var(--surface)]";
+
+                  return (
+                    <div key={f.id} className="py-3.5 space-y-2 text-sm">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`}
+                              aria-hidden="true"
+                            />
+                            <p
+                              className={`truncate font-medium ${
+                                f.enabled ? "text-[var(--text)]" : "text-[var(--muted)] line-through"
+                              }`}
+                            >
+                              {f.title}
+                            </p>
+                            <span
+                              className={`font-mono-meta text-[10px] px-1.5 py-0.5 rounded shrink-0 ${statusBadgeClass}`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+                          <p className="font-mono-meta text-xs text-[var(--muted)] truncate">
+                            {f.url}
+                          </p>
+                          <p className="font-mono-meta text-[11px] text-[var(--muted)]">
+                            {f.lastFetched
+                              ? `Zuletzt abgerufen: vor ${formatRelativeTime(f.lastFetched)}`
+                              : "Noch nicht abgerufen"}
+                            {" · "}
+                            alle {f.fetchIntervalMinutes}m
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleFetchFeedNow(f.id)}
+                            disabled={isFetching || !f.enabled}
+                            className="p-1.5 rounded text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] disabled:opacity-35 transition-colors cursor-pointer disabled:cursor-default"
+                            title="Jetzt abrufen"
+                            aria-label={`${f.title} jetzt abrufen`}
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`}
+                              strokeWidth={1.5}
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleFeed(f)}
+                            disabled={isToggling}
+                            className="p-1.5 rounded text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] disabled:opacity-35 transition-colors cursor-pointer"
+                            title={f.enabled ? "Quelle pausieren" : "Quelle aktivieren"}
+                            aria-label={
+                              f.enabled ? `${f.title} pausieren` : `${f.title} aktivieren`
+                            }
+                          >
+                            {f.enabled ? (
+                              <Pause className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            ) : (
+                              <Play className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteFeed(f.id)}
+                            className="p-1.5 rounded text-[var(--muted)] hover:text-[var(--negative)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                            title="Quelle entfernen"
+                            aria-label={`${f.title} entfernen`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {f.lastError && (
+                        <div className="flex items-start gap-2 rounded border border-[var(--negative)]/30 bg-[var(--negative)]/8 px-2.5 py-1.5 text-xs text-[var(--negative)]">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={1.75} />
+                          <span className="break-words">{f.lastError}</span>
+                        </div>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteFeed(f.id)}
-                      className="p-1 text-[var(--muted)] hover:text-[var(--negative)] transition-colors cursor-pointer shrink-0"
-                      title="Quelle entfernen"
-                      aria-label={`${f.title} entfernen`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           </div>

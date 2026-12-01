@@ -3,6 +3,7 @@ import { isAuthenticated } from "@/lib/auth";
 import {
   createFeed,
   deleteFeed,
+  fetchFeedNow,
   fetchFeeds,
   getPreferences,
   toggleFeed,
@@ -95,11 +96,21 @@ export async function PATCH(req: Request) {
   }
 
   try {
-    const body = (await req.json()) as { id?: number; enabled?: boolean };
-    if (!body.id || typeof body.enabled !== "boolean") {
+    const body = (await req.json()) as {
+      id?: number;
+      enabled?: boolean;
+      action?: "fetch";
+    };
+    if (!body.id) {
       return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
     }
-    await toggleFeed(body.id, body.enabled);
+    if (body.action === "fetch") {
+      await fetchFeedNow(body.id);
+    } else if (typeof body.enabled === "boolean") {
+      await toggleFeed(body.id, body.enabled);
+    } else {
+      return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+    }
     const feeds = await fetchFeeds();
     return NextResponse.json({ ok: true, feeds });
   } catch (err) {

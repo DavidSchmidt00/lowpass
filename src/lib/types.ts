@@ -19,6 +19,9 @@ export interface FeedItem {
   enabled: boolean;
   fetchIntervalMinutes: number;
   lastFetched?: string;
+  nextFetch?: string;
+  errorCount: number;
+  lastError?: string;
 }
 
 export interface PreferenceProfile {
