@@ -1,0 +1,98 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { AppSettings, DailyBriefing, DeepDive } from "./types";
+
+const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), "data");
+const BRIEFINGS_DIR = path.join(DATA_DIR, "briefings");
+const DEEP_DIVES_DIR = path.join(DATA_DIR, "deep-dives");
+const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
+
+function ensureDirs() {
+  fs.mkdirSync(BRIEFINGS_DIR, { recursive: true });
+  fs.mkdirSync(DEEP_DIVES_DIR, { recursive: true });
+}
+
+export function getTodayDateStr(): string {
+  const tz = process.env.TZ || "Europe/Berlin";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const year = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+
+export function saveBriefing(briefing: DailyBriefing): void {
+  ensureDirs();
+  const filePath = path.join(BRIEFINGS_DIR, `${briefing.date}.json`);
+  const tmpPath = `${filePath}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(briefing, null, 2), "utf-8");
+  fs.renameSync(tmpPath, filePath);
+}
+
+export function getBriefing(dateStr: string): DailyBriefing | null {
+  ensureDirs();
+  const safe = dateStr.replace(/[^0-9-]/g, "");
+  const filePath = path.join(BRIEFINGS_DIR, `${safe}.json`);
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf-8")) as DailyBriefing;
+  } catch {
+    return null;
+  }
+}
+
+export function listBriefingDates(): string[] {
+  ensureDirs();
+  return fs
+    .readdirSync(BRIEFINGS_DIR)
+    .filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+    .map((f) => f.replace(".json", ""))
+    .sort()
+    .reverse();
+}
+
+export function saveDeepDive(deepDive: DeepDive): void {
+  ensureDirs();
+  const filePath = path.join(DEEP_DIVES_DIR, `${deepDive.articleId}.json`);
+  const tmpPath = `${filePath}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(deepDive, null, 2), "utf-8");
+  fs.renameSync(tmpPath, filePath);
+}
+
+export function getDeepDive(articleId: number): DeepDive | null {
+  ensureDirs();
+  const filePath = path.join(DEEP_DIVES_DIR, `${articleId}.json`);
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf-8")) as DeepDive;
+  } catch {
+    return null;
+  }
+}
+
+export function getSettings(): AppSettings {
+  ensureDirs();
+  const defaults: AppSettings = {
+    minScore: 6.0,
+    language: "de",
+    briefingModel: process.env.BRIEFING_MODEL || "gemini-4-hydrogen",
+  };
+  if (!fs.existsSync(SETTINGS_FILE)) return defaults;
+  try {
+    return { ...defaults, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf-8")) };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveSettings(next: Partial<AppSettings>): AppSettings {
+  ensureDirs();
+  const merged = { ...getSettings(), ...next };
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(merged, null, 2), "utf-8");
+  return merged;
+}

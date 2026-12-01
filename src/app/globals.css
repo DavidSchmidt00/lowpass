@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+:root {
+  --bg-light: #faf9f7;
+  --bg-dark: #111110;
+  --surface-light: #ffffff;
+  --surface-dark: #181817;
+  --surface-hover-light: #f3f1ec;
+  --surface-hover-dark: #20201e;
+  --border-light: #e5e2dc;
+  --border-dark: #262624;
+  --text-light: #18181b;
+  --text-dark: #ecece8;
+  --text-secondary-light: #4a4a46;
+  --text-secondary-dark: #b4b4ae;
+  --muted-light: #787872;
+  --muted-dark: #7d7d77;
+  --accent-light: #9a671f;
+  --accent-dark: #d4a359;
+  --positive-light: #2d6a4f;
+  --positive-dark: #6bb88e;
+  --negative-light: #9b3d3d;
+  --negative-dark: #d47a7a;
+
+  /* Default dark fallback for browsers without light-dark() */
+  --bg: var(--bg-dark);
+  --surface: var(--surface-dark);
+  --surface-hover: var(--surface-hover-dark);
+  --border: var(--border-dark);
+  --text: var(--text-dark);
+  --text-secondary: var(--text-secondary-dark);
+  --muted: var(--muted-dark);
+  --accent: var(--accent-dark);
+  --positive: var(--positive-dark);
+  --negative: var(--negative-dark);
+
+  color-scheme: light dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light dark"]) {
+  color-scheme: light dark;
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg: light-dark(var(--bg-light), var(--bg-dark));
+    --surface: light-dark(var(--surface-light), var(--surface-dark));
+    --surface-hover: light-dark(var(--surface-hover-light), var(--surface-hover-dark));
+    --border: light-dark(var(--border-light), var(--border-dark));
+    --text: light-dark(var(--text-light), var(--text-dark));
+    --text-secondary: light-dark(var(--text-secondary-light), var(--text-secondary-dark));
+    --muted: light-dark(var(--muted-light), var(--muted-dark));
+    --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --positive: light-dark(var(--positive-light), var(--positive-dark));
+    --negative: light-dark(var(--negative-light), var(--negative-dark));
+  }
+}
+
+html {
+  background-color: var(--bg);
+  color: var(--text);
+  accent-color: var(--accent);
+  scrollbar-color: var(--border) var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.font-mono-meta {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--accent) 24%, transparent);
+}
