@@ -18,12 +18,17 @@ export async function register() {
       const currentHour = Number(hourStr);
       if (currentHour < targetHour) return;
 
-      const [{ getBriefing, getSettings, getTodayDateStr, saveBriefing, saveDeepDive }, { fetchArticles, getPreferences }, { generateDailyBriefing }] =
-        await Promise.all([
-          import("./lib/store"),
-          import("./lib/newscope"),
-          import("./lib/gemini"),
-        ]);
+      const [
+        { getBriefing, getSettings, getTodayDateStr, saveBriefing, saveDeepDive },
+        { fetchArticles, getPreferences },
+        { generateDailyBriefing },
+        { sendBriefingPush },
+      ] = await Promise.all([
+        import("./lib/store"),
+        import("./lib/newscope"),
+        import("./lib/gemini"),
+        import("./lib/push"),
+      ]);
 
       const today = getTodayDateStr();
       if (getBriefing(today)) return;
@@ -52,6 +57,14 @@ export async function register() {
         saveDeepDive(dd);
       }
       console.log(`[auto-briefing] Saved briefing for ${today} (${briefing.signals.length} signals).`);
+
+      const pushResult = await sendBriefingPush(briefing).catch((pushErr) => {
+        console.error("[auto-briefing] Push notification failed:", pushErr);
+        return { sent: 0, failed: 0 };
+      });
+      if (pushResult.sent > 0) {
+        console.log(`[auto-briefing] Sent ${pushResult.sent} push notification(s).`);
+      }
     } catch (err) {
       console.error("[auto-briefing] Failed:", err);
     } finally {

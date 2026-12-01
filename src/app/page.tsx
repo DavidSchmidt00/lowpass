@@ -1,8 +1,10 @@
 import { isAuthEnabled, isAuthenticated } from "@/lib/auth";
 import { collectNewscopeFeedback } from "@/lib/newscope";
 import {
+  getBookmarksStore,
   getBriefing,
   getFeedbackMap,
+  getReadMap,
   getTodayDateStr,
   hasFeedbackFile,
   listBriefingDates,
@@ -22,6 +24,8 @@ export default async function HomePage() {
   const today = getTodayDateStr();
   const dates = listBriefingDates();
   const initialBriefing = getBriefing(today);
+  const initialBookmarks = getBookmarksStore();
+  const initialReadMap = getReadMap();
 
   let initialFeedback = getFeedbackMap();
   if (!hasFeedbackFile()) {
@@ -39,6 +43,8 @@ export default async function HomePage() {
       initialDates={dates}
       initialBriefing={initialBriefing}
       initialFeedback={initialFeedback}
+      initialBookmarks={initialBookmarks}
+      initialReadMap={initialReadMap}
       authEnabled={isAuthEnabled()}
     />
   );

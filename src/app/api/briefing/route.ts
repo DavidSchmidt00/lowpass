@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { generateDailyBriefing } from "@/lib/gemini";
 import { fetchArticles, getPreferences } from "@/lib/newscope";
+import { sendBriefingPush } from "@/lib/push";
 import {
   getBriefing,
   getFeedbackMap,
@@ -40,7 +41,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!(await isAuthenticated()) && !hasValidCronAuth(req)) {
+  const isCron = hasValidCronAuth(req);
+  if (!(await isAuthenticated()) && !isCron) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -62,6 +64,12 @@ export async function POST(req: Request) {
 
     for (const dd of briefing.deepDives) {
       saveDeepDive(dd);
+    }
+
+    if (isCron) {
+      await sendBriefingPush(briefing).catch((err) => {
+        console.error("[briefing-cron] Push notification failed:", err);
+      });
     }
 
     return NextResponse.json({

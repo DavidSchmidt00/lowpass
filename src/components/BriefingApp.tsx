@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   ArrowUpRight,
+  Bookmark,
   BookOpen,
+  Check,
   LogOut,
   Plus,
   RefreshCw,
@@ -16,15 +18,18 @@ import {
 import type {
   AppSettings,
   Article,
+  BookmarksStore,
   DailyBriefing,
   DeepDive,
   FeedItem,
   PreferenceProfile,
 } from "@/lib/types";
+import { BookmarkButton, type BookmarkableArticle } from "./BookmarkButton";
 import { DeepDivePanel } from "./DeepDivePanel";
 import { IngestModal, type ReferenceArticle } from "./IngestModal";
+import { PushSettingsCard } from "./PushSettingsCard";
 
-type Tab = "briefing" | "feed" | "setup";
+type Tab = "briefing" | "feed" | "saved" | "setup";
 type ColorSchemeOption = "dark" | "light" | "light dark";
 
 interface BriefingAppProps {
@@ -32,7 +37,13 @@ interface BriefingAppProps {
   initialDates: string[];
   initialBriefing: DailyBriefing | null;
   initialFeedback: Record<number, "like" | "dislike">;
+  initialBookmarks: BookmarksStore;
+  initialReadMap: Record<string, string>;
   authEnabled: boolean;
+}
+
+function normalizeUrlKey(url: string): string {
+  return url.trim().toLowerCase().replace(/\/+$/, "");
 }
 
 function formatGermanDate(dateStr: string): string {
@@ -62,6 +73,8 @@ export function BriefingApp({
   initialDates,
   initialBriefing,
   initialFeedback,
+  initialBookmarks,
+  initialReadMap,
   authEnabled,
 }: BriefingAppProps) {
   const [tab, setTab] = useState<Tab>("briefing");
@@ -73,10 +86,16 @@ export function BriefingApp({
   const [briefing, setBriefing] = useState<DailyBriefing | null>(initialBriefing);
   const [generating, setGenerating] = useState(false);
   const [briefingError, setBriefingError] = useState("");
+  const [focusedSignalIdx, setFocusedSignalIdx] = useState<number>(-1);
+  const signalRefs = useRef<Array<HTMLElement | null>>([]);
 
-  // Feedback map (articleId -> like/dislike)
+  // Feedback, Bookmarks & Read state
   const [feedbackMap, setFeedbackMap] =
     useState<Record<number, "like" | "dislike">>(initialFeedback);
+  const [bookmarks, setBookmarks] = useState<BookmarksStore>(initialBookmarks);
+  const [readMap, setReadMap] = useState<Record<string, string>>(initialReadMap);
+  const [activeListId, setActiveListId] = useState<string>("all");
+  const [newListDraft, setNewListDraft] = useState("");
 
   // Feed state
   const [articles, setArticles] = useState<Article[]>([]);
@@ -227,16 +246,151 @@ export function BriefingApp({
     }
   }, []);
 
+  // Register PWA Service Worker on mount
+  useEffect(() => {
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  }, []);
+
+  const markRead = useCallback((url: string) => {
+    const key = normalizeUrlKey(url);
+    if (!key) return;
+    setReadMap((prev) => (prev[key] ? prev : { ...prev, [key]: new Date().toISOString() }));
+    void fetch("/api/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    }).catch(() => {});
+  }, []);
+
+  const isRead = useCallback(
+    (url: string) => Boolean(readMap[normalizeUrlKey(url)]),
+    [readMap]
+  );
+
+  const getSavedListIds = useCallback(
+    (url: string): string[] => {
+      const key = normalizeUrlKey(url);
+      return bookmarks.items.find((i) => i.id === key)?.listIds ?? [];
+    },
+    [bookmarks.items]
+  );
+
+  const handleToggleBookmark = useCallback(
+    async (article: BookmarkableArticle, listId: string) => {
+      const res = await fetch("/api/bookmarks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "toggle", listId, article }),
+      });
+      if (res.ok) {
+        setBookmarks((await res.json()) as BookmarksStore);
+      }
+    },
+    []
+  );
+
+  const handleCreateList = useCallback(async (name: string): Promise<BookmarksStore | null> => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    const res = await fetch("/api/bookmarks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "list", name: trimmed }),
+    });
+    if (!res.ok) return null;
+    const updated = (await res.json()) as BookmarksStore;
+    setBookmarks(updated);
+    return updated;
+  }, []);
+
+  const handleCreateListAndAdd = useCallback(
+    async (name: string, article: BookmarkableArticle) => {
+      const updated = await handleCreateList(name);
+      if (!updated) return;
+      const created = updated.lists[updated.lists.length - 1];
+      if (created) {
+        await handleToggleBookmark(article, created.id);
+      }
+    },
+    [handleCreateList, handleToggleBookmark]
+  );
+
+  const handleDeleteList = useCallback(async (listId: string) => {
+    const res = await fetch(`/api/bookmarks?listId=${encodeURIComponent(listId)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      const updated = (await res.json()) as BookmarksStore;
+      setBookmarks(updated);
+      setActiveListId((prev) => (prev === listId ? "all" : prev));
+    }
+  }, []);
+
+  const handleRemoveBookmark = useCallback(async (itemId: string) => {
+    const res = await fetch(`/api/bookmarks?itemId=${encodeURIComponent(itemId)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setBookmarks((await res.json()) as BookmarksStore);
+    }
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setIngestOpen((prev) => !prev);
+        return;
+      }
+
+      if (ingestOpen || activeDeepDive || deepDiveLoading) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (tab === "briefing" && briefing && briefing.signals.length > 0) {
+        const count = briefing.signals.length;
+        const key = e.key.toLowerCase();
+        if (key === "j") {
+          e.preventDefault();
+          setFocusedSignalIdx((prev) => {
+            const next = prev < count - 1 ? prev + 1 : 0;
+            signalRefs.current[next]?.scrollIntoView({ behavior: "smooth", block: "center" });
+            return next;
+          });
+        } else if (key === "k") {
+          e.preventDefault();
+          setFocusedSignalIdx((prev) => {
+            const next = prev > 0 ? prev - 1 : count - 1;
+            signalRefs.current[next]?.scrollIntoView({ behavior: "smooth", block: "center" });
+            return next;
+          });
+        } else if ((key === "o" || e.key === "Enter") && focusedSignalIdx >= 0) {
+          const sig = briefing.signals[focusedSignalIdx];
+          if (sig?.link) {
+            e.preventDefault();
+            markRead(sig.link);
+            window.open(sig.link, "_blank", "noopener,noreferrer");
+          }
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [tab, briefing, focusedSignalIdx, ingestOpen, activeDeepDive, deepDiveLoading, markRead]);
+
+  useEffect(() => {
+    setFocusedSignalIdx(-1);
+  }, [selectedDate, tab]);
 
   useEffect(() => {
     if (tab === "feed") void loadArticles();
@@ -287,12 +441,28 @@ export function BriefingApp({
       summary: string;
     }
   ) {
+    const savedListIds = getSavedListIds(article.link);
+    const hasActiveState = Boolean(fb) || savedListIds.length > 0;
     return (
       <div
         className={`flex items-center gap-1 transition-opacity ${
-          fb ? "opacity-100" : "opacity-70 sm:opacity-40 group-hover:opacity-100"
+          hasActiveState ? "opacity-100" : "opacity-75 sm:opacity-45 group-hover:opacity-100"
         }`}
       >
+        <BookmarkButton
+          article={{
+            articleId: article.id,
+            title: article.title,
+            link: article.link,
+            source: article.feedName,
+            score: article.score,
+            summary: article.summary,
+          }}
+          lists={bookmarks.lists}
+          savedListIds={savedListIds}
+          onToggleList={handleToggleBookmark}
+          onCreateListAndAdd={handleCreateListAndAdd}
+        />
         <button
           type="button"
           onClick={() => handleFeedback(article.id, "like")}
@@ -436,16 +606,37 @@ export function BriefingApp({
   const olderDate = currentIdx >= 0 && currentIdx < allDates.length - 1 ? allDates[currentIdx + 1] : null;
   const newerDate = currentIdx > 0 ? allDates[currentIdx - 1] : null;
 
+  const heroSignal = briefing?.signals[0] ?? null;
+  const restSignals = briefing ? briefing.signals.slice(1) : [];
+
+  const filteredBookmarks =
+    activeListId === "all"
+      ? bookmarks.items
+      : bookmarks.items.filter((item) => item.listIds.includes(activeListId));
+
+  async function handleCreateListSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = newListDraft.trim();
+    if (!trimmed) return;
+    const updated = await handleCreateList(trimmed);
+    if (updated) {
+      const created = updated.lists[updated.lists.length - 1];
+      if (created) setActiveListId(created.id);
+      setNewListDraft("");
+    }
+  }
+
   return (
     <div className="min-h-screen">
       {/* Minimal 48px Top Bar */}
       <header className="sticky top-0 z-30 h-12 border-b border-[var(--border)] bg-[var(--bg)]/95 backdrop-blur-xs">
-        <div className="max-w-[700px] mx-auto h-full px-5 flex items-center justify-between">
-          <nav className="flex items-center gap-6" aria-label="Hauptnavigation">
+        <div className="max-w-[700px] mx-auto h-full px-5 flex items-center justify-between gap-2">
+          <nav className="flex items-center gap-5 sm:gap-6" aria-label="Hauptnavigation">
             {(
               [
                 ["briefing", "Briefing"],
                 ["feed", "Feed"],
+                ["saved", "Merklisten"],
                 ["setup", "Setup"],
               ] as const
             ).map(([key, label]) => (
@@ -453,13 +644,18 @@ export function BriefingApp({
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`text-sm transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 text-sm transition-colors cursor-pointer ${
                   tab === key
                     ? "text-[var(--text)] font-medium"
                     : "text-[var(--muted)] hover:text-[var(--text)]"
                 }`}
               >
-                {label}
+                <span>{label}</span>
+                {key === "saved" && bookmarks.items.length > 0 && (
+                  <span className="font-mono-meta text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--muted)]">
+                    {bookmarks.items.length}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -494,7 +690,7 @@ export function BriefingApp({
       {/* Main single-column editorial container */}
       <main className="max-w-[700px] mx-auto px-5 py-10">
         {tab === "briefing" && (
-          <div className="space-y-12">
+          <div className="space-y-10">
             {/* Editorial Date Header */}
             <section className="space-y-4">
               <div className="flex items-baseline justify-between gap-4">
@@ -576,66 +772,186 @@ export function BriefingApp({
               </section>
             ) : (
               <>
-                {/* Section 1: Signals */}
-                <section className="space-y-1">
-                  <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--muted)] pb-3 border-b border-[var(--border)]">
-                    Themen des Tages
-                  </h2>
-
-                  <div className="divide-y divide-[var(--border)]">
-                    {briefing.signals.map((sig) => {
-                      const fb = feedbackMap[sig.articleId];
-                      return (
-                        <article
-                          key={`${sig.articleId}-${sig.title}`}
-                          className="group py-5 space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-4">
-                            <div className="flex items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
-                              <span className={sig.score >= 8.5 ? "text-[var(--accent)] font-medium" : ""}>
-                                {sig.score.toFixed(1)}
+                {/* Hero #1 Top Signal */}
+                {heroSignal && (() => {
+                  const fb = feedbackMap[heroSignal.articleId];
+                  const read = isRead(heroSignal.link);
+                  const focused = focusedSignalIdx === 0;
+                  return (
+                    <section className="space-y-3">
+                      <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--accent)]">
+                        Top-Signal
+                      </h2>
+                      <article
+                        ref={(el) => {
+                          signalRefs.current[0] = el;
+                        }}
+                        className={`group rounded-lg border bg-[var(--surface)] p-5 sm:p-6 space-y-3 transition-colors border-l-2 border-l-[var(--accent)] ${
+                          focused
+                            ? "border-[var(--accent)] ring-1 ring-[var(--accent)]/40"
+                            : "border-[var(--border)]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="flex flex-wrap items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium">
+                              {heroSignal.score.toFixed(1)}
+                            </span>
+                            <span>{heroSignal.category}</span>
+                            <span>·</span>
+                            <span>{heroSignal.source}</span>
+                            {read && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[var(--positive)]"
+                                title="Bereits geöffnet"
+                              >
+                                <Check className="w-3 h-3" strokeWidth={2.25} />
+                                <span>Gelesen</span>
                               </span>
-                              <span>·</span>
-                              <span>{sig.category}</span>
-                              <span>·</span>
-                              <span>{sig.source}</span>
-                            </div>
-
-                            {renderArticleActions(fb, {
-                              id: sig.articleId,
-                              title: sig.title,
-                              link: sig.link,
-                              feedName: sig.source,
-                              score: sig.score,
-                              summary: sig.tldr,
-                            })}
+                            )}
                           </div>
 
-                          <h3 className="text-[16px] font-medium leading-snug tracking-tight">
-                            <a
-                              href={sig.link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-[var(--text)] hover:text-[var(--accent)] transition-colors"
-                            >
-                              {sig.title}
-                            </a>
-                          </h3>
+                          {renderArticleActions(fb, {
+                            id: heroSignal.articleId,
+                            title: heroSignal.title,
+                            link: heroSignal.link,
+                            feedName: heroSignal.source,
+                            score: heroSignal.score,
+                            summary: heroSignal.tldr,
+                          })}
+                        </div>
 
-                          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                            {sig.tldr}
-                          </p>
+                        <h3 className="text-xl font-medium leading-snug tracking-tight">
+                          <a
+                            href={heroSignal.link}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => markRead(heroSignal.link)}
+                            className={`inline-flex items-baseline gap-1.5 hover:text-[var(--accent)] transition-colors ${
+                              read ? "text-[var(--text-secondary)]" : "text-[var(--text)]"
+                            }`}
+                          >
+                            <span>{heroSignal.title}</span>
+                            <ArrowUpRight
+                              className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--accent)] transition-colors"
+                              strokeWidth={1.75}
+                            />
+                          </a>
+                        </h3>
 
-                          {sig.relevance && (
-                            <p className="text-xs leading-relaxed text-[var(--muted)]">
-                              Relevanz: {sig.relevance}
+                        <p className="text-[15px] leading-relaxed text-[var(--text-secondary)]">
+                          {heroSignal.tldr}
+                        </p>
+
+                        {heroSignal.relevance && (
+                          <div className="pt-2 border-t border-[var(--border)] text-xs leading-relaxed text-[var(--muted)]">
+                            <span className="font-mono-meta uppercase tracking-wider text-[10px] text-[var(--accent)] mr-2">
+                              Warum relevant
+                            </span>
+                            <span className="text-[var(--text-secondary)]">{heroSignal.relevance}</span>
+                          </div>
+                        )}
+                      </article>
+                    </section>
+                  );
+                })()}
+
+                {/* Remaining Signals */}
+                {restSignals.length > 0 && (
+                  <section className="space-y-1">
+                    <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--muted)] pb-3 border-b border-[var(--border)]">
+                      Weitere Themen des Tages
+                    </h2>
+
+                    <div className="divide-y divide-[var(--border)]">
+                      {restSignals.map((sig, idx) => {
+                        const globalIdx = idx + 1;
+                        const fb = feedbackMap[sig.articleId];
+                        const read = isRead(sig.link);
+                        const focused = focusedSignalIdx === globalIdx;
+                        return (
+                          <article
+                            key={`${sig.articleId}-${sig.title}`}
+                            ref={(el) => {
+                              signalRefs.current[globalIdx] = el;
+                            }}
+                            className={`group py-5 space-y-2.5 transition-colors ${
+                              focused
+                                ? "-mx-3 px-3 rounded-md bg-[var(--surface)] ring-1 ring-[var(--accent)]/60"
+                                : ""
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-4">
+                              <div className="flex flex-wrap items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
+                                <span
+                                  className={
+                                    sig.score >= 8.5
+                                      ? "px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium"
+                                      : ""
+                                  }
+                                >
+                                  {sig.score.toFixed(1)}
+                                </span>
+                                <span>·</span>
+                                <span>{sig.category}</span>
+                                <span>·</span>
+                                <span>{sig.source}</span>
+                                {read && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 text-[var(--positive)]"
+                                    title="Bereits geöffnet"
+                                  >
+                                    <Check className="w-3 h-3" strokeWidth={2.25} />
+                                  </span>
+                                )}
+                              </div>
+
+                              {renderArticleActions(fb, {
+                                id: sig.articleId,
+                                title: sig.title,
+                                link: sig.link,
+                                feedName: sig.source,
+                                score: sig.score,
+                                summary: sig.tldr,
+                              })}
+                            </div>
+
+                            <h3 className="text-[16px] font-medium leading-snug tracking-tight">
+                              <a
+                                href={sig.link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => markRead(sig.link)}
+                                className={`inline-flex items-baseline gap-1.5 hover:text-[var(--accent)] transition-colors ${
+                                  read ? "text-[var(--text-secondary)]" : "text-[var(--text)]"
+                                }`}
+                              >
+                                <span>{sig.title}</span>
+                                <ArrowUpRight
+                                  className="w-3.5 h-3.5 shrink-0 text-[var(--muted)] opacity-60 group-hover:opacity-100 group-hover:text-[var(--accent)] transition-all"
+                                  strokeWidth={1.5}
+                                />
+                              </a>
+                            </h3>
+
+                            <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                              {sig.tldr}
                             </p>
-                          )}
-                        </article>
-                      );
-                    })}
-                  </div>
-                </section>
+
+                            {sig.relevance && (
+                              <p className="pl-3 border-l border-[var(--border)] text-xs leading-relaxed text-[var(--muted)]">
+                                <span className="font-mono-meta uppercase tracking-wider text-[10px] text-[var(--text-secondary)] mr-1.5">
+                                  Relevanz:
+                                </span>
+                                {sig.relevance}
+                              </p>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
 
                 {/* Section 2: Deep Dives */}
                 {briefing.deepDives.length > 0 && (
@@ -645,63 +961,102 @@ export function BriefingApp({
                     </h2>
 
                     <div className="space-y-8">
-                      {briefing.deepDives.map((dd) => (
-                        <article
-                          key={dd.articleId}
-                          className="pl-5 border-l border-[var(--border)] space-y-4"
-                        >
-                          <header className="space-y-1">
-                            <div className="flex items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
-                              <span className={dd.score >= 8.5 ? "text-[var(--accent)] font-medium" : ""}>
-                                {dd.score.toFixed(1)}
-                              </span>
-                              <span>·</span>
-                              <span>{dd.source}</span>
+                      {briefing.deepDives.map((dd) => {
+                        const read = isRead(dd.link);
+                        return (
+                          <article
+                            key={dd.articleId}
+                            className="group pl-5 border-l border-[var(--border)] space-y-4"
+                          >
+                            <header className="space-y-1">
+                              <div className="flex items-center justify-between gap-4">
+                                <div className="flex items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
+                                  <span
+                                    className={
+                                      dd.score >= 8.5
+                                        ? "px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium"
+                                        : ""
+                                    }
+                                  >
+                                    {dd.score.toFixed(1)}
+                                  </span>
+                                  <span>·</span>
+                                  <span>{dd.source}</span>
+                                  {read && (
+                                    <Check
+                                      className="w-3 h-3 text-[var(--positive)]"
+                                      strokeWidth={2.25}
+                                    />
+                                  )}
+                                </div>
+                                <BookmarkButton
+                                  article={{
+                                    articleId: dd.articleId,
+                                    title: dd.title,
+                                    link: dd.link,
+                                    source: dd.source,
+                                    score: dd.score,
+                                    summary: dd.coreIdea,
+                                  }}
+                                  lists={bookmarks.lists}
+                                  savedListIds={getSavedListIds(dd.link)}
+                                  onToggleList={handleToggleBookmark}
+                                  onCreateListAndAdd={handleCreateListAndAdd}
+                                />
+                              </div>
+                              <h3 className="text-lg font-medium tracking-tight">
+                                <a
+                                  href={dd.link}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => markRead(dd.link)}
+                                  className={`inline-flex items-baseline gap-1.5 hover:text-[var(--accent)] transition-colors ${
+                                    read ? "text-[var(--text-secondary)]" : "text-[var(--text)]"
+                                  }`}
+                                >
+                                  <span>{dd.title}</span>
+                                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0 text-[var(--muted)]" strokeWidth={1.5} />
+                                </a>
+                              </h3>
+                            </header>
+
+                            <div className="space-y-3 text-sm leading-relaxed text-[var(--text-secondary)]">
+                              <p>{dd.coreIdea}</p>
+                              {dd.sdlcImpact && (
+                                <p>
+                                  <span className="text-[var(--text)] font-medium">SDLC &amp; Praxis: </span>
+                                  {dd.sdlcImpact}
+                                </p>
+                              )}
+                              {dd.tradeoffs && (
+                                <p className="text-[var(--muted)]">
+                                  <span className="font-medium">Einordnung: </span>
+                                  {dd.tradeoffs}
+                                </p>
+                              )}
                             </div>
-                            <h3 className="text-lg font-medium tracking-tight text-[var(--text)]">
-                              <a
-                                href={dd.link}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-baseline gap-1.5 hover:text-[var(--accent)] transition-colors"
-                              >
-                                <span>{dd.title}</span>
-                                <ArrowUpRight className="w-3.5 h-3.5 shrink-0 text-[var(--muted)]" strokeWidth={1.5} />
-                              </a>
-                            </h3>
-                          </header>
 
-                          <div className="space-y-3 text-sm leading-relaxed text-[var(--text-secondary)]">
-                            <p>{dd.coreIdea}</p>
-                            {dd.sdlcImpact && (
-                              <p>
-                                <span className="text-[var(--text)] font-medium">SDLC &amp; Praxis: </span>
-                                {dd.sdlcImpact}
-                              </p>
+                            {dd.keyTakeaways.length > 0 && (
+                              <ul className="space-y-1.5 pt-1 text-xs text-[var(--text-secondary)]">
+                                {dd.keyTakeaways.map((t, i) => (
+                                  <li key={i} className="flex gap-2">
+                                    <span className="font-mono-meta text-[var(--muted)]">—</span>
+                                    <span>{t}</span>
+                                  </li>
+                                ))}
+                              </ul>
                             )}
-                            {dd.tradeoffs && (
-                              <p className="text-[var(--muted)]">
-                                <span className="font-medium">Einordnung: </span>
-                                {dd.tradeoffs}
-                              </p>
-                            )}
-                          </div>
-
-                          {dd.keyTakeaways.length > 0 && (
-                            <ul className="space-y-1.5 pt-1 text-xs text-[var(--text-secondary)]">
-                              {dd.keyTakeaways.map((t, i) => (
-                                <li key={i} className="flex gap-2">
-                                  <span className="font-mono-meta text-[var(--muted)]">—</span>
-                                  <span>{t}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </article>
-                      ))}
+                          </article>
+                        );
+                      })}
                     </div>
                   </section>
                 )}
+
+                <footer className="hidden sm:flex items-center justify-between pt-6 border-t border-[var(--border)] font-mono-meta text-[11px] text-[var(--muted)]">
+                  <span>J / K navigieren · Enter Artikel öffnen</span>
+                  <span>⌘K URL einspeisen</span>
+                </footer>
               </>
             )}
           </div>
@@ -762,11 +1117,18 @@ export function BriefingApp({
               <div className="divide-y divide-[var(--border)]">
                 {articles.map((art) => {
                   const fb = feedbackMap[art.id] ?? art.feedback;
+                  const read = isRead(art.link);
                   return (
                     <article key={art.id} className="group py-4 space-y-1.5">
                       <div className="flex items-center justify-between gap-4">
                         <div className="flex items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
-                          <span className={art.score >= 8.5 ? "text-[var(--accent)] font-medium" : ""}>
+                          <span
+                            className={
+                              art.score >= 8.5
+                                ? "px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium"
+                                : ""
+                            }
+                          >
                             {art.score.toFixed(1)}
                           </span>
                           <span>·</span>
@@ -776,6 +1138,12 @@ export function BriefingApp({
                               <span>·</span>
                               <span>{formatRelativeTime(art.published)}</span>
                             </>
+                          )}
+                          {read && (
+                            <Check
+                              className="w-3 h-3 text-[var(--positive)]"
+                              strokeWidth={2.25}
+                            />
                           )}
                         </div>
 
@@ -787,9 +1155,16 @@ export function BriefingApp({
                           href={art.link}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-[var(--text)] hover:text-[var(--accent)] transition-colors"
+                          onClick={() => markRead(art.link)}
+                          className={`inline-flex items-baseline gap-1.5 hover:text-[var(--accent)] transition-colors ${
+                            read ? "text-[var(--text-secondary)]" : "text-[var(--text)]"
+                          }`}
                         >
-                          {art.title}
+                          <span>{art.title}</span>
+                          <ArrowUpRight
+                            className="w-3.5 h-3.5 shrink-0 text-[var(--muted)] opacity-60 group-hover:opacity-100"
+                            strokeWidth={1.5}
+                          />
                         </a>
                       </h3>
 
@@ -798,6 +1173,199 @@ export function BriefingApp({
                           {art.summary}
                         </p>
                       )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "saved" && (
+          <div className="space-y-6">
+            <section className="space-y-4 pb-5 border-b border-[var(--border)]">
+              <div className="flex items-baseline justify-between gap-4">
+                <h1 className="text-2xl font-medium tracking-tight text-[var(--text)]">
+                  Merklisten
+                </h1>
+                <span className="font-mono-meta text-xs text-[var(--muted)]">
+                  {bookmarks.items.length} gespeichert
+                </span>
+              </div>
+
+              {/* Topic List Pills */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveListId("all")}
+                  className={`px-2.5 py-1 rounded text-xs transition-colors cursor-pointer ${
+                    activeListId === "all"
+                      ? "bg-[var(--surface-hover)] text-[var(--text)] font-medium border border-[var(--border)]"
+                      : "text-[var(--muted)] hover:text-[var(--text)] border border-transparent"
+                  }`}
+                >
+                  Alle ({bookmarks.items.length})
+                </button>
+
+                {bookmarks.lists.map((list) => {
+                  const count = bookmarks.items.filter((i) => i.listIds.includes(list.id)).length;
+                  const active = activeListId === list.id;
+                  return (
+                    <div key={list.id} className="inline-flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => setActiveListId(list.id)}
+                        className={`px-2.5 py-1 rounded text-xs transition-colors cursor-pointer ${
+                          active
+                            ? "bg-[var(--surface-hover)] text-[var(--text)] font-medium border border-[var(--border)]"
+                            : "text-[var(--muted)] hover:text-[var(--text)] border border-transparent"
+                        }`}
+                      >
+                        {list.name} ({count})
+                      </button>
+                      {active && bookmarks.lists.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteList(list.id)}
+                          className="ml-1 p-1 text-[var(--muted)] hover:text-[var(--negative)] transition-colors cursor-pointer"
+                          title={`Liste „${list.name}“ löschen`}
+                          aria-label={`Liste ${list.name} löschen`}
+                        >
+                          <Trash2 className="w-3 h-3" strokeWidth={1.5} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Create new topic list */}
+              <form onSubmit={handleCreateListSubmit} className="flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={newListDraft}
+                  onChange={(e) => setNewListDraft(e.target.value)}
+                  placeholder="Neue Topic-Liste anlegen (z. B. Agents, Architektur)…"
+                  maxLength={60}
+                  className="flex-1 px-3 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--accent)]"
+                />
+                <button
+                  type="submit"
+                  disabled={!newListDraft.trim()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)] disabled:opacity-40 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  Liste
+                </button>
+              </form>
+            </section>
+
+            {filteredBookmarks.length === 0 ? (
+              <div className="py-12 text-center space-y-2">
+                <Bookmark
+                  className="w-5 h-5 mx-auto text-[var(--muted)]"
+                  strokeWidth={1.5}
+                />
+                <p className="text-sm text-[var(--muted)]">
+                  Noch keine Artikel in dieser Liste. Klicke bei einem Artikel im Briefing oder Feed
+                  auf das Lesezeichen-Symbol.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border)]">
+                {filteredBookmarks.map((item) => {
+                  const read = isRead(item.link);
+                  return (
+                    <article key={item.id} className="group py-4 space-y-2">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="flex flex-wrap items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
+                          {typeof item.score === "number" && (
+                            <>
+                              <span
+                                className={
+                                  item.score >= 8.5 ? "text-[var(--accent)] font-medium" : ""
+                                }
+                              >
+                                {item.score.toFixed(1)}
+                              </span>
+                              <span>·</span>
+                            </>
+                          )}
+                          <span>{item.source}</span>
+                          <span>·</span>
+                          <span>{formatRelativeTime(item.savedAt)}</span>
+                          {read && (
+                            <Check
+                              className="w-3 h-3 text-[var(--positive)]"
+                              strokeWidth={2.25}
+                            />
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <BookmarkButton
+                            article={{
+                              articleId: item.articleId,
+                              title: item.title,
+                              link: item.link,
+                              source: item.source,
+                              score: item.score,
+                              summary: item.summary,
+                            }}
+                            lists={bookmarks.lists}
+                            savedListIds={item.listIds}
+                            onToggleList={handleToggleBookmark}
+                            onCreateListAndAdd={handleCreateListAndAdd}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveBookmark(item.id)}
+                            className="p-1 text-[var(--muted)] hover:text-[var(--negative)] transition-colors cursor-pointer"
+                            title="Aus allen Listen entfernen"
+                            aria-label={`${item.title} entfernen`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <h3 className="text-[15px] font-medium leading-snug">
+                        <a
+                          href={item.link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => markRead(item.link)}
+                          className={`inline-flex items-baseline gap-1.5 hover:text-[var(--accent)] transition-colors ${
+                            read ? "text-[var(--text-secondary)]" : "text-[var(--text)]"
+                          }`}
+                        >
+                          <span>{item.title}</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 shrink-0 text-[var(--muted)]" strokeWidth={1.5} />
+                        </a>
+                      </h3>
+
+                      {item.summary && (
+                        <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                          {item.summary}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {item.listIds.map((lid) => {
+                          const list = bookmarks.lists.find((l) => l.id === lid);
+                          if (!list) return null;
+                          return (
+                            <button
+                              key={lid}
+                              type="button"
+                              onClick={() => setActiveListId(lid)}
+                              className="font-mono-meta text-[10px] px-2 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
+                            >
+                              {list.name}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </article>
                   );
                 })}
@@ -836,6 +1404,8 @@ export function BriefingApp({
                 ))}
               </div>
             </section>
+
+            <PushSettingsCard />
 
             {/* Preference Profile */}
             <section className="space-y-3 pb-8 border-b border-[var(--border)]">

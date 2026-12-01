@@ -82,6 +82,9 @@ npm run start        # Start production server
 | `CRON_SECRET` | No | — | Bearer token for `POST /api/briefing` from external cron jobs. |
 | `AUTO_BRIEFING_HOUR` | No | `7` | Hour (`0`–`23` in `TZ`) to auto-generate today's briefing. Set `-1` to disable. |
 | `TZ` | No | `Europe/Berlin` | Timezone for briefing dates and auto-briefing scheduler. |
+| `VAPID_PUBLIC_KEY` | No | auto-generated | Optional Web Push VAPID public key (auto-generated in `DATA_DIR/vapid.json` if omitted). |
+| `VAPID_PRIVATE_KEY` | No | auto-generated | Optional Web Push VAPID private key (auto-generated in `DATA_DIR/vapid.json` if omitted). |
+| `VAPID_SUBJECT` | No | `mailto:briefing@localhost` | Optional `mailto:` or URL subject for Web Push VAPID headers. |
 | `PORT` | No | `3000` | HTTP server port in production. |
 
 ## Railway Deployment

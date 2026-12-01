@@ -48,11 +48,14 @@ In production on **Railway**, this app runs as a Dockerized service alongside a 
 | `src/app/page.tsx` | Server entry point; checks `isAuthenticated()` and renders `LoginGate` or `BriefingApp`. |
 | `src/app/layout.tsx` | Root layout (`lang="de"`), dark/light `color-scheme` bootstrap script. |
 | `src/instrumentation.ts` | Background 15-minute interval scheduler for daily auto-briefing generation. |
-| `src/components/BriefingApp.tsx` | Main client UI (Daily Briefing, Article Explorer, Deep Dives, Settings, Feed Manager). |
+| `src/components/BriefingApp.tsx` | Main client UI (Daily Briefing with Hero #1 Signal, Feed, Merklisten, Setup). |
+| `src/components/BookmarkButton.tsx` | Popover for assigning articles to thematic bookmark lists and creating new lists inline. |
+| `src/components/PushSettingsCard.tsx` | PWA Service Worker + Web Push subscription controls (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` optional; auto-generated in `DATA_DIR/vapid.json`). |
 | `src/components/DeepDivePanel.tsx` | Slide-over / panel for structured article deep dives. |
 | `src/components/IngestModal.tsx` | URL ingest modal: RSS discovery, Blog-Watcher candidates, taste anchors, profile refinement. |
 | `src/components/LoginGate.tsx` | Password gate rendered when `DASHBOARD_PASSWORD` is configured. |
-| `src/lib/store.ts` | Atomic JSON file persistence (`briefings/`, `deep-dives/`, `settings.json`, `references.json`, `feedback.json`, `web-feeds.json`). |
+| `src/lib/store.ts` | Atomic JSON file persistence (`briefings/`, `deep-dives/`, `settings.json`, `references.json`, `feedback.json`, `web-feeds.json`, `bookmarks.json`, `read.json`, `push-subscriptions.json`, `vapid.json`). |
+| `src/lib/push.ts` | Web Push (VAPID) notification helper triggered after daily briefing generation. |
 | `src/lib/newscope.ts` | Client + `cheerio` HTML scraper for Newscope articles, feeds, preferences, and feedback. |
 | `src/lib/gemini.ts` | `@google/genai` client, daily briefing prompt/generation, and deep dive generation. |
 | `src/lib/discover.ts` | Article metadata extraction, RSS/Atom auto-discovery, and Gemini profile refinement. |

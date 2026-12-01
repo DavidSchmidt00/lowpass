@@ -116,3 +116,38 @@ export interface IngestProposal {
   profileChangeReason: string;
   shouldUpdateProfile: boolean;
 }
+
+export interface BookmarkList {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface BookmarkedArticle {
+  id: string;
+  articleId?: number;
+  title: string;
+  link: string;
+  source: string;
+  score?: number;
+  summary?: string;
+  listIds: string[];
+  savedAt: string;
+}
+
+export interface BookmarksStore {
+  lists: BookmarkList[];
+  items: BookmarkedArticle[];
+}
+
+export interface PushSubscriptionRecord {
+  endpoint: string;
+  expirationTime?: number | null;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  userAgent?: string;
+  createdAt: string;
+}
+
