@@ -87,7 +87,7 @@ ${JSON.stringify(articleInput, null, 2)}
 
 Return ONLY valid JSON matching this exact schema:
 {
-  "lead": "1-2 concise sentences summarizing the single biggest theme or takeaway today. No hype, no emojis.",
+  "lead": "1-2 nüchterne, sachliche Sätze, die kurz benennen, worum sich die heutigen Artikel und Releases konkret drehen (z. B. 'Heute geht es vor allem um ...'). KEINE pathetischen Makro-Behauptungen wie 'Der Fokus verschiebt sich heute von X zu Y' oder 'Die Branche bewegt sich heute hin zu...'. Kein Hype, keine Emojis.",
   "signals": [
     {
       "articleId": 123,
