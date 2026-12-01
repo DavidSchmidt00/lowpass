@@ -30,7 +30,7 @@ import type {
 import { BookmarkButton, type BookmarkableArticle } from "./BookmarkButton";
 import { DeepDivePanel } from "./DeepDivePanel";
 import { IngestModal, type ReferenceArticle } from "./IngestModal";
-import { PushSettingsCard } from "./PushSettingsCard";
+import { PushSettingsCard, type BeforeInstallPromptEvent } from "./PushSettingsCard";
 
 type Tab = "briefing" | "feed" | "saved" | "setup";
 type ColorSchemeOption = "dark" | "light" | "light dark";
@@ -249,11 +249,22 @@ export function BriefingApp({
     }
   }, []);
 
-  // Register PWA Service Worker on mount
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  // Register PWA Service Worker & capture install prompt on initial mount
   useEffect(() => {
-    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+    if (typeof window === "undefined") return;
+    if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
+    const onBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    };
   }, []);
 
   const markRead = useCallback((url: string) => {
@@ -1436,7 +1447,10 @@ export function BriefingApp({
               </div>
             </section>
 
-            <PushSettingsCard />
+            <PushSettingsCard
+              installPrompt={installPrompt}
+              onInstallConsumed={() => setInstallPrompt(null)}
+            />
 
             {/* Preference Profile */}
             <section className="space-y-3 pb-8 border-b border-[var(--border)]">

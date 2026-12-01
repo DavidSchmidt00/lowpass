@@ -3,9 +3,14 @@
 import { useEffect, useState } from "react";
 import { Bell, BellOff, Download, Send, Smartphone } from "lucide-react";
 
-interface BeforeInstallPromptEvent extends Event {
+export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+interface PushSettingsCardProps {
+  installPrompt: BeforeInstallPromptEvent | null;
+  onInstallConsumed: () => void;
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -19,11 +24,13 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
-export function PushSettingsCard() {
+export function PushSettingsCard({
+  installPrompt,
+  onInstallConsumed,
+}: PushSettingsCardProps) {
   const [supported, setSupported] = useState(false);
   const [isIosBrowser, setIsIosBrowser] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [subscribed, setSubscribed] = useState(false);
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [deviceCount, setDeviceCount] = useState<number>(0);
@@ -39,12 +46,6 @@ export function PushSettingsCard() {
       Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
     setIsStandalone(standalone);
     setIsIosBrowser(isIos && !standalone);
-
-    const onBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setInstallPrompt(e as BeforeInstallPromptEvent);
-    };
-    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
 
     const canPush =
       typeof window !== "undefined" &&
@@ -72,10 +73,6 @@ export function PushSettingsCard() {
         }
       })();
     }
-
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-    };
   }, []);
 
   async function handleInstallApp() {
@@ -83,7 +80,7 @@ export function PushSettingsCard() {
     await installPrompt.prompt();
     const choice = await installPrompt.userChoice;
     if (choice.outcome === "accepted") {
-      setInstallPrompt(null);
+      onInstallConsumed();
       setStatusMsg("App wird installiert…");
     }
   }
