@@ -2,7 +2,13 @@ import * as cheerio from "cheerio";
 import { getGeminiClient, stripJsonFences } from "./gemini";
 import { fetchFeeds, getPreferences } from "./newscope";
 import { getSettings } from "./store";
-import type { DiscoveredFeed, FeedItem, IngestProposal } from "./types";
+import type {
+  DiscoveredFeed,
+  FeedItem,
+  IngestProposal,
+  WebFeedCandidate,
+} from "./types";
+import { getInternalWebFeedUrl, proposeWebFeed } from "./webfeed";
 
 const USER_AGENT =
   "Mozilla/5.0 (compatible; AI-News-Briefing/1.0; +https://github.com/newscope)";
@@ -473,11 +479,33 @@ export async function analyzeAndProposeIngest(
     })),
   ]);
 
-  const { discoveredFeed, alreadySubscribed } = await discoverRssFeed(
-    pageMeta.finalUrl || parsedUrl.toString(),
-    existingFeeds,
-    pageMeta
-  );
+  const { discoveredFeed, alreadySubscribed: rssAlreadySubscribed } =
+    await discoverRssFeed(
+      pageMeta.finalUrl || parsedUrl.toString(),
+      existingFeeds,
+      pageMeta
+    );
+
+  let webFeedCandidate: WebFeedCandidate | null = null;
+  let alreadySubscribed = rssAlreadySubscribed;
+
+  if (!discoveredFeed) {
+    webFeedCandidate = await proposeWebFeed(
+      pageMeta.finalUrl || parsedUrl.toString(),
+      pageMeta.siteName
+    ).catch(() => null);
+
+    if (webFeedCandidate) {
+      const internalUrl = normalizeFeedUrl(
+        getInternalWebFeedUrl(webFeedCandidate.slug)
+      );
+      const webFeedSlugSuffix = `/api/web-feed/${webFeedCandidate.slug.toLowerCase()}`;
+      alreadySubscribed = existingFeeds.some((f) => {
+        const norm = normalizeFeedUrl(f.url);
+        return norm === internalUrl || norm.endsWith(webFeedSlugSuffix);
+      });
+    }
+  }
 
   const settings = getSettings();
   const model = settings.briefingModel || "gemini-4-hydrogen";
@@ -552,6 +580,7 @@ Rules:
       `${pageMeta.title} (${pageMeta.siteName})`,
     ...(cleanNote ? { note: cleanNote } : {}),
     discoveredFeed,
+    webFeedCandidate,
     alreadySubscribed,
     currentProfile,
     proposedProfile,

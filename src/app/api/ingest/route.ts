@@ -3,8 +3,9 @@ import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { analyzeAndProposeIngest, validateHttpUrl } from "@/lib/discover";
 import { createFeed, updatePreferences } from "@/lib/newscope";
-import { addReference, deleteReference, getReferences } from "@/lib/store";
+import { addReference, deleteReference, getReferences, upsertWebFeed } from "@/lib/store";
 import type { ReferenceArticle } from "@/lib/types";
+import { getInternalWebFeedUrl, makeWebFeedSlug } from "@/lib/webfeed";
 
 export async function GET() {
   if (!(await isAuthenticated())) {
@@ -68,6 +69,10 @@ export async function PUT(req: Request) {
       applyFeed?: boolean;
       feedTitle?: string;
       feedUrl?: string;
+      applyWebFeed?: boolean;
+      webFeedTitle?: string;
+      webFeedBlogUrl?: string;
+      webFeedLinkPrefix?: string;
       applyProfile?: boolean;
       proposedProfile?: string;
       saveReference?: boolean;
@@ -76,6 +81,7 @@ export async function PUT(req: Request) {
 
     const applied = {
       feed: false,
+      webFeed: false,
       profile: false,
       reference: false,
     };
@@ -92,6 +98,28 @@ export async function PUT(req: Request) {
         body.feedTitle?.trim() || parsedFeed.hostname.replace(/^www\./, "");
       await createFeed(feedTitle, parsedFeed.toString());
       applied.feed = true;
+    } else if (body.applyWebFeed) {
+      if (typeof body.webFeedBlogUrl !== "string" || !body.webFeedBlogUrl.trim()) {
+        return NextResponse.json(
+          { error: "Blog-URL für den Blog-Watcher ist erforderlich." },
+          { status: 400 }
+        );
+      }
+      const parsedBlog = validateHttpUrl(body.webFeedBlogUrl);
+      const slug = makeWebFeedSlug(parsedBlog.toString());
+      const title =
+        body.webFeedTitle?.trim() || parsedBlog.hostname.replace(/^www\./, "");
+      upsertWebFeed({
+        slug,
+        title,
+        blogUrl: parsedBlog.toString(),
+        ...(body.webFeedLinkPrefix?.trim()
+          ? { linkPrefix: body.webFeedLinkPrefix.trim() }
+          : {}),
+        createdAt: new Date().toISOString(),
+      });
+      await createFeed(title, getInternalWebFeedUrl(slug));
+      applied.webFeed = true;
     }
 
     if (body.applyProfile) {

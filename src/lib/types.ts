@@ -84,6 +84,23 @@ export interface DiscoveredFeed {
   method: "link-tag" | "well-known" | "platform";
 }
 
+export interface WebFeedConfig {
+  slug: string;
+  title: string;
+  blogUrl: string;
+  linkPrefix?: string;
+  createdAt: string;
+}
+
+export interface WebFeedCandidate {
+  slug: string;
+  title: string;
+  blogUrl: string;
+  linkPrefix?: string;
+  sampleCount: number;
+  sampleTitles: string[];
+}
+
 export interface IngestProposal {
   url: string;
   sentiment: "like" | "dislike";
@@ -92,6 +109,7 @@ export interface IngestProposal {
   articleEssence: string;
   note?: string;
   discoveredFeed: DiscoveredFeed | null;
+  webFeedCandidate?: WebFeedCandidate | null;
   alreadySubscribed: boolean;
   currentProfile: string;
   proposedProfile: string;

@@ -14,6 +14,15 @@ export interface ReferenceArticle {
   addedAt: string;
 }
 
+export interface WebFeedCandidate {
+  slug: string;
+  title: string;
+  blogUrl: string;
+  linkPrefix?: string;
+  sampleCount: number;
+  sampleTitles: string[];
+}
+
 export interface IngestProposal {
   url: string;
   sentiment: "like" | "dislike";
@@ -22,6 +31,7 @@ export interface IngestProposal {
   articleEssence: string;
   note?: string;
   discoveredFeed: { url: string; title: string; method: string } | null;
+  webFeedCandidate?: WebFeedCandidate | null;
   alreadySubscribed: boolean;
   currentProfile: string;
   proposedProfile: string;
@@ -54,6 +64,8 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
   const [applyFeed, setApplyFeed] = useState(false);
   const [feedTitle, setFeedTitle] = useState("");
   const [feedUrl, setFeedUrl] = useState("");
+  const [webFeedTitle, setWebFeedTitle] = useState("");
+  const [webFeedBlogUrl, setWebFeedBlogUrl] = useState("");
   const [applyProfile, setApplyProfile] = useState(false);
   const [profileDraft, setProfileDraft] = useState("");
   const [saveReference, setSaveReference] = useState(true);
@@ -71,6 +83,8 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
       setApplyFeed(false);
       setFeedTitle("");
       setFeedUrl("");
+      setWebFeedTitle("");
+      setWebFeedBlogUrl("");
       setApplyProfile(false);
       setProfileDraft("");
       setSaveReference(true);
@@ -121,15 +135,21 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
       }
 
       const nextProposal = data.proposal as IngestProposal;
+      const hasDirectFeed = Boolean(nextProposal.discoveredFeed);
+      const hasWebFeed = !hasDirectFeed && Boolean(nextProposal.webFeedCandidate);
       setProposal(nextProposal);
       setApplyFeed(
         nextProposal.sentiment === "like" &&
-          Boolean(nextProposal.discoveredFeed) &&
+          (hasDirectFeed || hasWebFeed) &&
           !nextProposal.alreadySubscribed
       );
       setFeedUrl(nextProposal.discoveredFeed?.url ?? "");
       setFeedTitle(
         nextProposal.discoveredFeed?.title || nextProposal.articleSource || ""
+      );
+      setWebFeedBlogUrl(nextProposal.webFeedCandidate?.blogUrl ?? "");
+      setWebFeedTitle(
+        nextProposal.webFeedCandidate?.title || nextProposal.articleSource || ""
       );
       setApplyProfile(nextProposal.shouldUpdateProfile);
       setProfileDraft(nextProposal.proposedProfile);
@@ -148,17 +168,29 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
     setApplying(true);
     setError("");
     try {
+      const shouldApplyDirectFeed =
+        applyFeed &&
+        Boolean(proposal.discoveredFeed) &&
+        !proposal.alreadySubscribed &&
+        Boolean(feedUrl.trim());
+      const shouldApplyWebFeed =
+        !shouldApplyDirectFeed &&
+        applyFeed &&
+        Boolean(proposal.webFeedCandidate) &&
+        !proposal.alreadySubscribed &&
+        Boolean(webFeedBlogUrl.trim());
+
       const res = await fetch("/api/ingest", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          applyFeed:
-            applyFeed &&
-            Boolean(proposal.discoveredFeed) &&
-            !proposal.alreadySubscribed &&
-            Boolean(feedUrl.trim()),
+          applyFeed: shouldApplyDirectFeed,
           feedTitle: feedTitle.trim() || proposal.articleSource,
           feedUrl: feedUrl.trim(),
+          applyWebFeed: shouldApplyWebFeed,
+          webFeedTitle: webFeedTitle.trim() || proposal.articleSource,
+          webFeedBlogUrl: webFeedBlogUrl.trim(),
+          webFeedLinkPrefix: proposal.webFeedCandidate?.linkPrefix,
           applyProfile,
           proposedProfile: profileDraft.trim(),
           saveReference,
@@ -342,13 +374,48 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
                       className="w-full px-2.5 py-1.5 font-mono-meta text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                     />
                   </>
+                ) : proposal.webFeedCandidate ? (
+                  <>
+                    <label className="flex items-center gap-2.5 text-sm text-[var(--text)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={applyFeed}
+                        onChange={(e) => setApplyFeed(e.target.checked)}
+                        className="rounded border-[var(--border)]"
+                      />
+                      <span>Blog-Watcher abonnieren (virtuelles RSS)</span>
+                    </label>
+                    <p className="text-xs text-[var(--muted)]">
+                      {proposal.webFeedCandidate.sampleCount} Artikel erkannt
+                      {proposal.webFeedCandidate.sampleTitles[0]
+                        ? ` · z. B. „${proposal.webFeedCandidate.sampleTitles[0]}“`
+                        : ""}
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={webFeedTitle}
+                        onChange={(e) => setWebFeedTitle(e.target.value)}
+                        aria-label="Blog-Name"
+                        placeholder="Blog-Name"
+                        className="sm:w-40 px-2.5 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                      />
+                      <input
+                        type="url"
+                        value={webFeedBlogUrl}
+                        onChange={(e) => setWebFeedBlogUrl(e.target.value)}
+                        aria-label="Blog-URL"
+                        className="flex-1 px-2.5 py-1.5 font-mono-meta text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                      />
+                    </div>
+                  </>
                 ) : (
                   <div className="space-y-0.5">
                     <div className="text-sm text-[var(--text-secondary)]">
                       Feed abonnieren
                     </div>
                     <p className="text-xs text-[var(--muted)]">
-                      Kein RSS-Feed gefunden
+                      Kein RSS-Feed oder Blog-Index gefunden
                     </p>
                   </div>
                 )}
