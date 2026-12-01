@@ -1,11 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { AppSettings, DailyBriefing, DeepDive } from "./types";
+import type {
+  AppSettings,
+  DailyBriefing,
+  DeepDive,
+  ReferenceArticle,
+} from "./types";
 
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), "data");
 const BRIEFINGS_DIR = path.join(DATA_DIR, "briefings");
 const DEEP_DIVES_DIR = path.join(DATA_DIR, "deep-dives");
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
+const REFERENCES_FILE = path.join(DATA_DIR, "references.json");
 
 function ensureDirs() {
   fs.mkdirSync(BRIEFINGS_DIR, { recursive: true });
@@ -95,4 +101,42 @@ export function saveSettings(next: Partial<AppSettings>): AppSettings {
   const merged = { ...getSettings(), ...next };
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(merged, null, 2), "utf-8");
   return merged;
+}
+
+function writeReferencesFile(refs: ReferenceArticle[]): void {
+  ensureDirs();
+  const tmpPath = `${REFERENCES_FILE}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(refs, null, 2), "utf-8");
+  fs.renameSync(tmpPath, REFERENCES_FILE);
+}
+
+function normalizeRefUrl(url: string): string {
+  return url.trim().toLowerCase().replace(/\/+$/, "");
+}
+
+export function getReferences(): ReferenceArticle[] {
+  ensureDirs();
+  if (!fs.existsSync(REFERENCES_FILE)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(REFERENCES_FILE, "utf-8"));
+    return Array.isArray(parsed) ? (parsed as ReferenceArticle[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function addReference(ref: ReferenceArticle): ReferenceArticle[] {
+  const existing = getReferences();
+  const targetNorm = normalizeRefUrl(ref.url);
+  const filtered = existing.filter((r) => normalizeRefUrl(r.url) !== targetNorm);
+  const next = [ref, ...filtered].slice(0, 15);
+  writeReferencesFile(next);
+  return next;
+}
+
+export function deleteReference(id: string): ReferenceArticle[] {
+  const existing = getReferences();
+  const next = existing.filter((r) => r.id !== id);
+  writeReferencesFile(next);
+  return next;
 }

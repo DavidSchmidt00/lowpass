@@ -1,9 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import type { Article, DailyBriefing, DeepDive } from "./types";
 import { extractAndGetContent } from "./newscope";
-import { getSettings } from "./store";
+import { getReferences, getSettings } from "./store";
 
-function getClient(): GoogleGenAI {
+export function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY || process.env.LLM_API_KEY;
   if (!apiKey) {
     throw new Error("Missing GEMINI_API_KEY (or LLM_API_KEY) environment variable.");
@@ -11,7 +11,7 @@ function getClient(): GoogleGenAI {
   return new GoogleGenAI({ apiKey });
 }
 
-function stripJsonFences(text: string): string {
+export function stripJsonFences(text: string): string {
   return text
     .trim()
     .replace(/^```json\s*/i, "")
@@ -75,11 +75,30 @@ export async function generateDailyBriefing(
     extractedFullText: fullTextMap.get(a.id) || undefined,
   }));
 
+  const references = getReferences();
+  const likedRefs = references.filter((r) => r.sentiment === "like");
+  const dislikedRefs = references.filter((r) => r.sentiment === "dislike");
+  const formatRef = (r: (typeof references)[number]) =>
+    `- "${r.title}" (${r.source}): ${r.essence}${r.note ? ` [Note: ${r.note}]` : ""}`;
+
+  const referencesSection =
+    references.length > 0
+      ? `\nFew-Shot Taste References (calibrate signal selection, technical depth, and tone to these real examples):\n${
+          likedRefs.length > 0
+            ? `Liked gold-standard examples:\n${likedRefs.map(formatRef).join("\n")}\n`
+            : ""
+        }${
+          dislikedRefs.length > 0
+            ? `Disliked anti-examples (avoid similar fluff/angles):\n${dislikedRefs.map(formatRef).join("\n")}\n`
+            : ""
+        }`
+      : "";
+
   const prompt = `You are a sharp, zero-fluff senior AI engineering editor writing a calm morning briefing in ${langLabel} for an experienced software developer.
 
 Reader profile:
 ${preferenceSummary || "Experienced software engineer focused on LLMs, AI coding tools, agent harnesses, MCP, and AI-assisted SDLC workflows. Avoids beginner tutorials and hype."}
-
+${referencesSection}
 Today's date: ${dateStr}
 
 Input articles (JSON):
@@ -121,7 +140,7 @@ Rules:
 - Write in crisp, natural ${langLabel}. Keep technical terms (LLM, MCP, SDLC, evals, agent harness) in English where natural.
 - Never invent URLs or articleIds — copy them verbatim from the input.`;
 
-  const ai = getClient();
+  const ai = getGeminiClient();
   const response = await ai.models.generateContent({
     model,
     contents: prompt,
@@ -185,7 +204,7 @@ Return ONLY valid JSON matching this schema:
 
 No fluff, no emojis, write in crisp ${langLabel}.`;
 
-  const ai = getClient();
+  const ai = getGeminiClient();
   const response = await ai.models.generateContent({
     model,
     contents: prompt,

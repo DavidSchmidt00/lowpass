@@ -66,3 +66,35 @@ export interface AppSettings {
   language: "de" | "en";
   briefingModel: string;
 }
+
+export interface ReferenceArticle {
+  id: string;
+  url: string;
+  title: string;
+  source: string;
+  sentiment: "like" | "dislike";
+  essence: string;
+  note?: string;
+  addedAt: string;
+}
+
+export interface DiscoveredFeed {
+  url: string;
+  title: string;
+  method: "link-tag" | "well-known" | "platform";
+}
+
+export interface IngestProposal {
+  url: string;
+  sentiment: "like" | "dislike";
+  articleTitle: string;
+  articleSource: string;
+  articleEssence: string;
+  note?: string;
+  discoveredFeed: DiscoveredFeed | null;
+  alreadySubscribed: boolean;
+  currentProfile: string;
+  proposedProfile: string;
+  profileChangeReason: string;
+  shouldUpdateProfile: boolean;
+}

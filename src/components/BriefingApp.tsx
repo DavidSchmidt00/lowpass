@@ -22,6 +22,7 @@ import type {
   PreferenceProfile,
 } from "@/lib/types";
 import { DeepDivePanel } from "./DeepDivePanel";
+import { IngestModal, type ReferenceArticle } from "./IngestModal";
 
 type Tab = "briefing" | "feed" | "setup";
 type ColorSchemeOption = "dark" | "light" | "light dark";
@@ -86,10 +87,14 @@ export function BriefingApp({
   const [activeDeepDive, setActiveDeepDive] = useState<DeepDive | null>(null);
   const [deepDiveLoading, setDeepDiveLoading] = useState(false);
 
+  // Ingest modal state
+  const [ingestOpen, setIngestOpen] = useState(false);
+
   // Setup state
   const [prefs, setPrefs] = useState<PreferenceProfile | null>(null);
   const [prefDraft, setPrefDraft] = useState("");
   const [feeds, setFeeds] = useState<FeedItem[]>([]);
+  const [references, setReferences] = useState<ReferenceArticle[]>([]);
   const [settings, setSettings] = useState<AppSettings>({
     minScore: 6,
     language: "de",
@@ -192,13 +197,32 @@ export function BriefingApp({
   }, [minScore, selectedTopic, searchQuery]);
 
   const loadSetup = useCallback(async () => {
-    const res = await fetch("/api/setup");
-    if (!res.ok) return;
-    const data = await res.json();
-    setPrefs(data.preferences);
-    setPrefDraft(data.preferences?.summary || "");
-    setFeeds(data.feeds || []);
-    if (data.settings) setSettings(data.settings);
+    const [setupRes, ingestRes] = await Promise.all([
+      fetch("/api/setup"),
+      fetch("/api/ingest"),
+    ]);
+    if (setupRes.ok) {
+      const data = await setupRes.json();
+      setPrefs(data.preferences);
+      setPrefDraft(data.preferences?.summary || "");
+      setFeeds(data.feeds || []);
+      if (data.settings) setSettings(data.settings);
+    }
+    if (ingestRes.ok) {
+      const ingestData = await ingestRes.json();
+      setReferences(ingestData.references || []);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIngestOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -298,6 +322,16 @@ export function BriefingApp({
     }
   }
 
+  async function handleDeleteReference(id: string) {
+    const res = await fetch(`/api/ingest?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setReferences(data.references || []);
+    }
+  }
+
   async function handleLogout() {
     await fetch("/api/auth", { method: "DELETE" });
     window.location.reload();
@@ -336,17 +370,30 @@ export function BriefingApp({
             ))}
           </nav>
 
-          {authEnabled && (
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={handleLogout}
-              className="text-[var(--muted)] hover:text-[var(--text)] p-1 transition-colors cursor-pointer"
-              title="Abmelden"
-              aria-label="Abmelden"
+              onClick={() => setIngestOpen(true)}
+              className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span>+ Artikel</span>
+              <span className="font-mono-meta text-[11px] text-[var(--muted)] hidden sm:inline">
+                ⌘K
+              </span>
             </button>
-          )}
+
+            {authEnabled && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="text-[var(--muted)] hover:text-[var(--text)] p-1 transition-colors cursor-pointer"
+                title="Abmelden"
+                aria-label="Abmelden"
+              >
+                <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -851,6 +898,70 @@ export function BriefingApp({
               </div>
             </section>
 
+            {/* Reference Articles */}
+            <section className="space-y-4 pb-8 border-b border-[var(--border)]">
+              <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--muted)]">
+                Referenz-Artikel ({references.length})
+              </h2>
+
+              {references.length === 0 ? (
+                <p className="text-xs text-[var(--muted)]">
+                  Noch keine Referenz-Artikel gespeichert.
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--border)]">
+                  {references.map((ref) => (
+                    <div
+                      key={ref.id}
+                      className="py-3 flex items-start justify-between gap-4 text-sm"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`font-mono-meta text-xs shrink-0 ${
+                              ref.sentiment === "like"
+                                ? "text-[var(--positive)]"
+                                : "text-[var(--negative)]"
+                            }`}
+                            aria-label={ref.sentiment === "like" ? "Mehr davon" : "Weniger davon"}
+                          >
+                            {ref.sentiment === "like" ? "↑" : "↓"}
+                          </span>
+                          <a
+                            href={ref.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[var(--text)] hover:text-[var(--accent)] transition-colors truncate font-medium"
+                          >
+                            {ref.title}
+                          </a>
+                          {ref.source && (
+                            <span className="font-mono-meta text-xs text-[var(--muted)] shrink-0">
+                              · {ref.source}
+                            </span>
+                          )}
+                        </div>
+                        {ref.essence && (
+                          <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                            {ref.essence}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteReference(ref.id)}
+                        className="p-1 text-[var(--muted)] hover:text-[var(--negative)] transition-colors cursor-pointer shrink-0"
+                        title="Referenz entfernen"
+                        aria-label={`${ref.title} entfernen`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
             {/* Feeds Management */}
             <section className="space-y-4">
               <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--muted)]">
@@ -917,6 +1028,14 @@ export function BriefingApp({
         onClose={() => {
           setActiveDeepDive(null);
           setDeepDiveLoading(false);
+        }}
+      />
+
+      <IngestModal
+        open={ingestOpen}
+        onClose={() => setIngestOpen(false)}
+        onApplied={() => {
+          void loadSetup();
         }}
       />
     </div>
