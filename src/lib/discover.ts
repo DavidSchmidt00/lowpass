@@ -12,10 +12,15 @@ const MAX_EXCERPT_CHARS = 5_000;
 const MAX_PROFILE_CHARS = 950;
 
 const COMMON_FEED_PATHS = [
+  "/blog/rss.xml",
+  "/blog/feed.xml",
+  "/blog/feed",
+  "/blog/atom.xml",
+  "/blog/index.xml",
+  "/rss.xml",
+  "/feed.xml",
   "/feed/",
   "/feed",
-  "/feed.xml",
-  "/rss.xml",
   "/atom.xml",
   "/index.xml",
   "/rss",
@@ -52,6 +57,7 @@ export interface PageMetadata {
   siteName: string;
   excerpt: string;
   linkFeeds: PageLinkFeed[];
+  anchorFeeds: PageLinkFeed[];
 }
 
 export function validateHttpUrl(rawUrl: string): URL {
@@ -114,6 +120,37 @@ function extractLinkFeeds(
   return feeds;
 }
 
+function extractAnchorFeeds(
+  $: cheerio.CheerioAPI,
+  baseUrl: string,
+  fallbackTitle: string
+): PageLinkFeed[] {
+  const seen = new Set<string>();
+  const feeds: PageLinkFeed[] = [];
+  const feedHrefPattern = /(\.(xml|rss|atom)|\/(rss|feed)\/?)$/i;
+
+  $("a[href]").each((_, el) => {
+    const href = $(el).attr("href")?.trim();
+    if (!href) return;
+    try {
+      const resolved = new URL(href, baseUrl);
+      if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return;
+      const pathname = resolved.pathname.toLowerCase();
+      if (pathname.includes("sitemap")) return;
+      if (!feedHrefPattern.test(pathname)) return;
+      const urlStr = resolved.toString();
+      if (seen.has(urlStr)) return;
+      seen.add(urlStr);
+      const label = $(el).text().trim() || fallbackTitle;
+      feeds.push({ url: urlStr, title: label });
+    } catch {
+      // Ignore malformed href
+    }
+  });
+
+  return feeds.slice(0, 6);
+}
+
 export async function fetchPageMetadata(url: string): Promise<PageMetadata> {
   const parsed = validateHttpUrl(url);
 
@@ -150,6 +187,7 @@ export async function fetchPageMetadata(url: string): Promise<PageMetadata> {
     hostname;
 
   const linkFeeds = extractLinkFeeds($, finalUrl, siteName);
+  const anchorFeeds = extractAnchorFeeds($, finalUrl, siteName);
 
   // Strip non-content boilerplate before reading excerpt text
   $("script, style, noscript, svg, nav, footer, header, aside").remove();
@@ -174,6 +212,7 @@ export async function fetchPageMetadata(url: string): Promise<PageMetadata> {
     siteName,
     excerpt: rawText.slice(0, MAX_EXCERPT_CHARS),
     linkFeeds,
+    anchorFeeds,
   };
 }
 
@@ -248,10 +287,14 @@ async function probeFeedUrl(
     if (!head) return null;
 
     const lower = head.toLowerCase();
-    if (lower.startsWith("<!doctype html") || lower.startsWith("<html")) {
+    if (
+      lower.startsWith("<!doctype html") ||
+      lower.startsWith("<html") ||
+      /<(urlset|sitemapindex)\b/i.test(head)
+    ) {
       return null;
     }
-    if (!/<(rss|feed|\?xml|rdf:rdf)\b/i.test(head)) {
+    if (!/<(rss|feed|rdf:rdf)\b/i.test(head)) {
       return null;
     }
 
@@ -338,6 +381,17 @@ export async function discoverRssFeed(
     });
   }
 
+  // 1b. Verify <a href> links that look like RSS/Atom feeds on the article page
+  if (meta && meta.anchorFeeds.length > 0) {
+    const verifiedAnchors = await Promise.all(
+      meta.anchorFeeds.map((a) => probeFeedUrl(a.url, a.title))
+    );
+    const match = verifiedAnchors.find((r) => r !== null);
+    if (match) {
+      return finalize({ url: match.url, title: match.title, method: "link-tag" });
+    }
+  }
+
   // 2. Platform-specific feed patterns (Bearblog, Substack)
   if (platformCandidate) {
     const verified = await probeFeedUrl(platformCandidate.url, platformCandidate.title);
@@ -346,7 +400,7 @@ export async function discoverRssFeed(
     }
   }
 
-  // 3. Check root origin HTML <link rel="alternate"> if article was on a sub-path
+  // 3. Check root origin HTML <link rel="alternate"> and feed-like <a> links if on a sub-path
   if (parsed.pathname !== "/" && parsed.pathname !== "") {
     const rootMeta = await fetchPageMetadata(parsed.origin).catch(() => undefined);
     if (rootMeta && rootMeta.linkFeeds.length > 0) {
@@ -355,6 +409,15 @@ export async function discoverRssFeed(
         title: rootMeta.linkFeeds[0].title,
         method: "link-tag",
       });
+    }
+    if (rootMeta && rootMeta.anchorFeeds.length > 0) {
+      const verifiedRootAnchors = await Promise.all(
+        rootMeta.anchorFeeds.map((a) => probeFeedUrl(a.url, a.title))
+      );
+      const match = verifiedRootAnchors.find((r) => r !== null);
+      if (match) {
+        return finalize({ url: match.url, title: match.title, method: "link-tag" });
+      }
     }
   }
 
@@ -437,18 +500,19 @@ ${currentProfile || "(Empty profile so far)"}
 Return ONLY valid JSON matching this exact schema:
 {
   "articleEssence": "1 crisp German sentence capturing what makes this article notable (topic + technical depth/style).",
-  "shouldUpdateProfile": true,
-  "profileChangeReason": "1 short German sentence explaining what concrete facet was added/adjusted, or why no profile change is needed.",
+  "shouldUpdateProfile": false,
+  "profileChangeReason": "1 short German sentence explaining what broad topic/preference was adjusted, or why the existing profile already covers it.",
   "proposedProfile": "Updated Newscope preference summary (English or German matching existing profile language), STRICTLY <= 950 characters."
 }
 
 Rules:
-- "shouldUpdateProfile": set to true ONLY if this article introduces a genuinely new topic, architectural angle, depth preference, or anti-preference not already covered by the current profile. If already well-covered, set false and keep "proposedProfile" identical to the current profile.
+- Default to "shouldUpdateProfile": false! If the current profile already broadly covers the article's domain (e.g., AI coding tools, agents, LLMs, SDLC workflows, engineering teardowns), keep "shouldUpdateProfile": false and keep "proposedProfile" identical to the current profile.
+- NEVER overfit to a single article: NEVER add narrow single-article buzzwords, specific filenames (such as CLAUDE.md or AGENTS.md), or one-off concepts as permanent core focuses.
+- Set "shouldUpdateProfile": true ONLY if the article introduces a genuinely new BROAD topic area or anti-preference missing from the profile, OR if the reader's explicit note specifically asks to prioritize or avoid something.
 - "proposedProfile":
   - MUST be <= 950 characters (count carefully; Newscope truncates at 1000).
   - Preserve existing core preferences; do not delete existing topics unless condensing phrasing slightly to fit.
-  - If sentiment is "like", boost the concrete topic, engineering depth, or format demonstrated here.
-  - If sentiment is "dislike", explicitly add the unwanted pattern/angle/fluff to the avoided topics.
+  - Keep additions broad and durable (e.g., category-level interests or avoidances, not article-specific details).
 - No hype, no emojis, stay concrete and technical.`;
 
   const ai = getGeminiClient();
