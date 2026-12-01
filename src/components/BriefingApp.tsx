@@ -11,8 +11,11 @@ import {
   BookOpen,
   Check,
   LogOut,
+  Newspaper,
   Plus,
   RefreshCw,
+  Rss,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import type {
@@ -628,10 +631,25 @@ export function BriefingApp({
 
   return (
     <div className="min-h-screen">
-      {/* Minimal 48px Top Bar */}
+      {/* Minimal 48px Top Bar (full nav on desktop, clean app header on mobile) */}
       <header className="sticky top-0 z-30 h-12 border-b border-[var(--border)] bg-[var(--bg)]/95 backdrop-blur-xs">
-        <div className="max-w-[700px] mx-auto h-full px-5 flex items-center justify-between gap-2">
-          <nav className="flex items-center gap-5 sm:gap-6" aria-label="Hauptnavigation">
+        <div className="max-w-[700px] mx-auto h-full px-4 sm:px-5 flex items-center justify-between gap-2">
+          {/* Mobile Brand / Active Section */}
+          <div className="flex sm:hidden items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+            <span className="text-sm font-medium tracking-tight text-[var(--text)]">
+              {tab === "briefing"
+                ? "Briefing"
+                : tab === "feed"
+                ? "Feed"
+                : tab === "saved"
+                ? "Merklisten"
+                : "Setup"}
+            </span>
+          </div>
+
+          {/* Desktop Navigation */}
+          <nav className="hidden sm:flex items-center gap-6" aria-label="Hauptnavigation">
             {(
               [
                 ["briefing", "Briefing"],
@@ -660,11 +678,11 @@ export function BriefingApp({
             ))}
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => setIngestOpen(true)}
-              className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 sm:p-0 rounded-full sm:rounded-none border border-[var(--border)] sm:border-0 bg-[var(--surface)] sm:bg-transparent text-xs text-[var(--text-secondary)] sm:text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
             >
               <span>+ Artikel</span>
               <span className="font-mono-meta text-[11px] text-[var(--muted)] hidden sm:inline">
@@ -688,59 +706,66 @@ export function BriefingApp({
       </header>
 
       {/* Main single-column editorial container */}
-      <main className="max-w-[700px] mx-auto px-5 py-10">
+      <main className="max-w-[700px] mx-auto px-4 sm:px-5 pt-6 pb-24 sm:py-10">
         {tab === "briefing" && (
-          <div className="space-y-10">
+          <div className="space-y-7 sm:space-y-10">
             {/* Editorial Date Header */}
-            <section className="space-y-4">
-              <div className="flex items-baseline justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-3">
-                    <h1 className="text-2xl font-medium tracking-tight text-[var(--text)]">
-                      {formatGermanDate(selectedDate)}
-                    </h1>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={!olderDate}
-                        onClick={() => olderDate && loadBriefingForDate(olderDate)}
-                        className="p-1 text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-25 cursor-pointer disabled:cursor-default"
-                        aria-label="Älterer Tag"
-                      >
-                        <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!newerDate}
-                        onClick={() => newerDate && loadBriefingForDate(newerDate)}
-                        className="p-1 text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-25 cursor-pointer disabled:cursor-default"
-                        aria-label="Neuerer Tag"
-                      >
-                        <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      </button>
-                    </div>
+            <section className="space-y-3 sm:space-y-4">
+              <div className="space-y-1.5">
+                {/* Row 1: Date on a single clean line + day switcher */}
+                <div className="flex items-center justify-between gap-3">
+                  <h1 className="text-xl sm:text-2xl font-medium tracking-tight text-[var(--text)] truncate">
+                    {formatGermanDate(selectedDate)}
+                  </h1>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!olderDate}
+                      onClick={() => olderDate && loadBriefingForDate(olderDate)}
+                      className="p-1.5 rounded text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface)] disabled:opacity-25 cursor-pointer disabled:cursor-default transition-colors"
+                      aria-label="Älterer Tag"
+                    >
+                      <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" strokeWidth={1.5} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!newerDate}
+                      onClick={() => newerDate && loadBriefingForDate(newerDate)}
+                      className="p-1.5 rounded text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface)] disabled:opacity-25 cursor-pointer disabled:cursor-default transition-colors"
+                      aria-label="Neuerer Tag"
+                    >
+                      <ArrowRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" strokeWidth={1.5} />
+                    </button>
                   </div>
-                  {briefing && (
-                    <p className="font-mono-meta text-xs text-[var(--muted)]">
-                      {briefing.model} · {briefing.signals.length} Themen · {briefing.deepDives.length} Deep Dives
-                    </p>
-                  )}
                 </div>
 
-                {selectedDate === today && (
-                  <button
-                    type="button"
-                    onClick={handleGenerateBriefing}
-                    disabled={generating}
-                    className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${generating ? "animate-spin" : ""}`}
-                      strokeWidth={1.5}
-                    />
-                    {generating ? "Generiere…" : briefing ? "Neu generieren" : "Briefing erstellen"}
-                  </button>
-                )}
+                {/* Row 2: Compact metadata left, regenerate action right */}
+                <div className="flex items-center justify-between gap-3">
+                  {briefing ? (
+                    <p className="font-mono-meta text-xs text-[var(--muted)] truncate">
+                      {briefing.signals.length} Themen · {briefing.deepDives.length} Deep Dives
+                    </p>
+                  ) : (
+                    <span />
+                  )}
+
+                  {selectedDate === today && (
+                    <button
+                      type="button"
+                      onClick={handleGenerateBriefing}
+                      disabled={generating}
+                      className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${generating ? "animate-spin" : ""}`}
+                        strokeWidth={1.5}
+                      />
+                      <span>
+                        {generating ? "Generiere…" : briefing ? "Neu generieren" : "Briefing erstellen"}
+                      </span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {briefingError && (
@@ -748,7 +773,7 @@ export function BriefingApp({
               )}
 
               {briefing?.lead && (
-                <p className="text-[15px] leading-relaxed text-[var(--text-secondary)]">
+                <p className="text-[14px] sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
                   {briefing.lead}
                 </p>
               )}
@@ -778,7 +803,7 @@ export function BriefingApp({
                   const read = isRead(heroSignal.link);
                   const focused = focusedSignalIdx === 0;
                   return (
-                    <section className="space-y-3">
+                    <section className="space-y-2.5">
                       <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--accent)]">
                         Top-Signal
                       </h2>
@@ -786,42 +811,45 @@ export function BriefingApp({
                         ref={(el) => {
                           signalRefs.current[0] = el;
                         }}
-                        className={`group rounded-lg border bg-[var(--surface)] p-5 sm:p-6 space-y-3 transition-colors border-l-2 border-l-[var(--accent)] ${
+                        className={`group rounded-lg border bg-[var(--surface)] p-4 sm:p-6 space-y-3 transition-colors border-l-2 border-l-[var(--accent)] ${
                           focused
                             ? "border-[var(--accent)] ring-1 ring-[var(--accent)]/40"
                             : "border-[var(--border)]"
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-4">
-                          <div className="flex flex-wrap items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
-                            <span className="px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium">
-                              {heroSignal.score.toFixed(1)}
-                            </span>
-                            <span>{heroSignal.category}</span>
-                            <span>·</span>
-                            <span>{heroSignal.source}</span>
-                            {read && (
-                              <span
-                                className="inline-flex items-center gap-1 text-[var(--positive)]"
-                                title="Bereits geöffnet"
-                              >
-                                <Check className="w-3 h-3" strokeWidth={2.25} />
-                                <span>Gelesen</span>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0 font-mono-meta text-xs text-[var(--muted)]">
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium shrink-0">
+                                {heroSignal.score.toFixed(1)}
                               </span>
-                            )}
+                              <span className="truncate">{heroSignal.category}</span>
+                              {read && (
+                                <Check
+                                  className="w-3.5 h-3.5 shrink-0 text-[var(--positive)]"
+                                  strokeWidth={2.25}
+                                />
+                              )}
+                            </div>
+
+                            <div className="shrink-0">
+                              {renderArticleActions(fb, {
+                                id: heroSignal.articleId,
+                                title: heroSignal.title,
+                                link: heroSignal.link,
+                                feedName: heroSignal.source,
+                                score: heroSignal.score,
+                                summary: heroSignal.tldr,
+                              })}
+                            </div>
                           </div>
 
-                          {renderArticleActions(fb, {
-                            id: heroSignal.articleId,
-                            title: heroSignal.title,
-                            link: heroSignal.link,
-                            feedName: heroSignal.source,
-                            score: heroSignal.score,
-                            summary: heroSignal.tldr,
-                          })}
+                          <p className="font-mono-meta text-[11px] text-[var(--muted)] truncate">
+                            {heroSignal.source}
+                          </p>
                         </div>
 
-                        <h3 className="text-xl font-medium leading-snug tracking-tight">
+                        <h3 className="text-lg sm:text-xl font-medium leading-snug tracking-tight">
                           <a
                             href={heroSignal.link}
                             target="_blank"
@@ -839,12 +867,12 @@ export function BriefingApp({
                           </a>
                         </h3>
 
-                        <p className="text-[15px] leading-relaxed text-[var(--text-secondary)]">
+                        <p className="text-[14px] sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
                           {heroSignal.tldr}
                         </p>
 
                         {heroSignal.relevance && (
-                          <div className="pt-2 border-t border-[var(--border)] text-xs leading-relaxed text-[var(--muted)]">
+                          <div className="pt-2.5 border-t border-[var(--border)] text-xs leading-relaxed text-[var(--muted)]">
                             <span className="font-mono-meta uppercase tracking-wider text-[10px] text-[var(--accent)] mr-2">
                               Warum relevant
                             </span>
@@ -881,39 +909,42 @@ export function BriefingApp({
                                 : ""
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-4">
-                              <div className="flex flex-wrap items-center gap-2 font-mono-meta text-xs text-[var(--muted)]">
-                                <span
-                                  className={
-                                    sig.score >= 8.5
-                                      ? "px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium"
-                                      : ""
-                                  }
-                                >
-                                  {sig.score.toFixed(1)}
-                                </span>
-                                <span>·</span>
-                                <span>{sig.category}</span>
-                                <span>·</span>
-                                <span>{sig.source}</span>
-                                {read && (
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0 font-mono-meta text-xs text-[var(--muted)]">
                                   <span
-                                    className="inline-flex items-center gap-0.5 text-[var(--positive)]"
-                                    title="Bereits geöffnet"
+                                    className={
+                                      sig.score >= 8.5
+                                        ? "px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-medium shrink-0"
+                                        : "shrink-0"
+                                    }
                                   >
-                                    <Check className="w-3 h-3" strokeWidth={2.25} />
+                                    {sig.score.toFixed(1)}
                                   </span>
-                                )}
+                                  <span className="truncate">{sig.category}</span>
+                                  {read && (
+                                    <Check
+                                      className="w-3.5 h-3.5 shrink-0 text-[var(--positive)]"
+                                      strokeWidth={2.25}
+                                    />
+                                  )}
+                                </div>
+
+                                <div className="shrink-0">
+                                  {renderArticleActions(fb, {
+                                    id: sig.articleId,
+                                    title: sig.title,
+                                    link: sig.link,
+                                    feedName: sig.source,
+                                    score: sig.score,
+                                    summary: sig.tldr,
+                                  })}
+                                </div>
                               </div>
 
-                              {renderArticleActions(fb, {
-                                id: sig.articleId,
-                                title: sig.title,
-                                link: sig.link,
-                                feedName: sig.source,
-                                score: sig.score,
-                                summary: sig.tldr,
-                              })}
+                              <p className="font-mono-meta text-[11px] text-[var(--muted)] truncate">
+                                {sig.source}
+                              </p>
                             </div>
 
                             <h3 className="text-[16px] font-medium leading-snug tracking-tight">
@@ -1615,6 +1646,45 @@ export function BriefingApp({
           </div>
         )}
       </main>
+
+      {/* Mobile PWA Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="sm:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] bg-[var(--bg)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-4 h-14">
+          {(
+            [
+              ["briefing", "Briefing", Newspaper],
+              ["feed", "Feed", Rss],
+              ["saved", "Listen", Bookmark],
+              ["setup", "Setup", SlidersHorizontal],
+            ] as const
+          ).map(([key, label, Icon]) => {
+            const active = tab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors cursor-pointer ${
+                  active ? "text-[var(--accent)] font-medium" : "text-[var(--muted)]"
+                }`}
+              >
+                <div className="relative">
+                  <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2 : 1.5} />
+                  {key === "saved" && bookmarks.items.length > 0 && (
+                    <span className="absolute -top-1 -right-2.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[var(--accent)] text-[var(--bg)] font-mono-meta text-[9px] font-semibold flex items-center justify-center">
+                      {bookmarks.items.length}
+                    </span>
+                  )}
+                </div>
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       <DeepDivePanel
         deepDive={activeDeepDive}

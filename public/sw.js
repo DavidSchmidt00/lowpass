@@ -6,6 +6,10 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+self.addEventListener("fetch", () => {
+  // Pass-through handler required by some browsers for full standalone WebAPK installability
+});
+
 self.addEventListener("push", (event) => {
   if (!event.data) return;
 
