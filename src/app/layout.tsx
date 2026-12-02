@@ -2,12 +2,12 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Briefing — AI & SDLC",
-  description: "Minimalistisches tägliches Briefing für AI, LLMs, Coding Tools & SDLC.",
+  title: "Lowpass — AI & SDLC Briefing",
+  description: "Cut the high-frequency hype. Keep the signal. Minimalistisches tägliches Briefing für AI, LLMs, Coding Tools & SDLC.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Briefing",
+    title: "Lowpass",
   },
   icons: {
     icon: [

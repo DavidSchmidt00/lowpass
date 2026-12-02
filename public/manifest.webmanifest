@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Briefing — AI & SDLC",
-  "short_name": "Briefing",
-  "description": "Tägliches kuratiertes Briefing für AI, LLMs, Coding Tools & SDLC.",
+  "name": "Lowpass — AI & SDLC Briefing",
+  "short_name": "Lowpass",
+  "description": "Cut the high-frequency hype. Keep the signal. Tägliches kuratiertes Briefing für AI, LLMs, Coding Tools & SDLC.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

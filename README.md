@@ -1,10 +1,10 @@
 <div align="center">
 
-# SignalDesk
+# Lowpass
 
-**A calm, self-hosted AI briefing desk built on RSSHub, Newscope, and Google Gemini.**
+**Cut the high-frequency hype. Keep the signal.**
 
-Turn hundreds of noisy engineering blogs, changelogs, and non-RSS sites into one crisp, high-signal morning briefing — with full control over scoring, tone, and privacy.
+A calm, self-hosted AI briefing filter built on **RSSHub**, **Newscope**, and **Google Gemini** — turning dozens of noisy engineering blogs, changelogs, and non-RSS sites into one crisp morning briefing.
 
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-black?style=flat-square&logo=next.js)
 ![React 19](https://img.shields.io/badge/React-19-149eca?style=flat-square&logo=react)
@@ -17,15 +17,15 @@ Turn hundreds of noisy engineering blogs, changelogs, and non-RSS sites into one
 
 ---
 
-## Why SignalDesk?
+## Why Lowpass?
 
 Most self-hosted RSS stacks stop at chronological lists (Miniflux, FreshRSS), while cloud AI readers lock your prompts, scoring logic, and reading habits behind a third-party SaaS.
 
-**SignalDesk** separates the problem into **three clean, self-hosted layers**:
+**Lowpass** acts as a calm low-pass filter for your tech feeds — separating the stack into **three clean, self-hosted layers**:
 
 1. **[RSSHub](https://github.com/DIYgod/RSSHub)** — Turns websites without native RSS feeds (e.g., Anthropic Engineering, Claude Resources, Uber AI) into clean RSS feeds over your private network.
 2. **[Newscope](https://github.com/umputun/newscope)** — Polls all native & RSSHub feeds, extracts full article content, scores every item (`0–10`) against your preference profile, and learns from your `↑`/`↓` feedback.
-3. **SignalDesk (`ai-news-briefing`)** — Your calm editorial desk: synthesizes dynamic daily briefings and full-text deep dives with Gemini, lets you browse & subscribe to your RSSHub catalog in-app, and manages your Newscope profile via natural-language LLM refinement.
+3. **Lowpass (`ai-news-briefing`)** — Your editorial desk: synthesizes dynamic daily briefings and full-text deep dives with Gemini, lets you browse & subscribe to your RSSHub catalog in-app, and manages your Newscope profile via natural-language LLM refinement.
 
 ---
 
@@ -33,7 +33,7 @@ Most self-hosted RSS stacks stop at chronological lists (Miniflux, FreshRSS), wh
 
 ```mermaid
 flowchart LR
-  User["Browser / PWA\n(Web Push + Mobile)"] -->|HTTPS| App["SignalDesk\n(Next.js 15 Standalone)"]
+  User["Browser / PWA\n(Web Push + Mobile)"] -->|HTTPS| App["Lowpass\n(Next.js 15 Standalone)"]
   App -->|"@google/genai"| Gemini["Google Gemini API"]
   App -->|"Atomic JSON Store\n(/app/data)"| Vol[("Persistent Volume")]
   App <-->|"Private Network\nNEWSCOPE_URL"| NS["Newscope\n(Scoring & Feeds)"]
@@ -41,7 +41,7 @@ flowchart LR
   NS -->|"Polls RSSHub Routes\nhttp://rsshub.railway.internal:1200/..."| Hub
 ```
 
-*No external database required.* All SignalDesk state (briefings, deep dives, settings, bookmarks, read state, push subscriptions) is stored as atomic JSON files under `DATA_DIR`.
+*No external database required.* All Lowpass state (briefings, deep dives, settings, bookmarks, read state, push subscriptions) is stored as atomic JSON files under `DATA_DIR`.
 
 ---
 
