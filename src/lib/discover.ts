@@ -10,7 +10,7 @@ import type {
 import { findRssHubCandidates } from "./rsshub";
 
 const USER_AGENT =
-  "Mozilla/5.0 (compatible; Lowpass/1.0; +https://github.com/DavidSchmidt00/ai-news-briefing)";
+  "Mozilla/5.0 (compatible; Lowpass/1.0; +https://github.com/DavidSchmidt00/lowpass)";
 const PAGE_TIMEOUT_MS = 10_000;
 const PROBE_TIMEOUT_MS = 4_000;
 const RSSHUB_PROBE_TIMEOUT_MS = 8_000;

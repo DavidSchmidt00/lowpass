@@ -25,7 +25,7 @@ Most self-hosted RSS stacks stop at chronological lists (Miniflux, FreshRSS), wh
 
 1. **[RSSHub](https://github.com/DIYgod/RSSHub)** — Turns websites without native RSS feeds (e.g., Anthropic Engineering, Claude Resources, Uber AI) into clean RSS feeds over your private network.
 2. **[Newscope](https://github.com/umputun/newscope)** — Polls all native & RSSHub feeds, extracts full article content, scores every item (`0–10`) against your preference profile, and learns from your `↑`/`↓` feedback.
-3. **Lowpass (`ai-news-briefing`)** — Your editorial desk: synthesizes dynamic daily briefings and full-text deep dives with Gemini, lets you browse & subscribe to your RSSHub catalog in-app, and manages your Newscope profile via natural-language LLM refinement.
+3. **Lowpass** — Your editorial desk: synthesizes dynamic daily briefings and full-text deep dives with Gemini, lets you browse & subscribe to your RSSHub catalog in-app, and manages your Newscope profile via natural-language LLM refinement.
 
 ---
 
@@ -83,8 +83,8 @@ flowchart LR
 
 1. Clone the repository and install dependencies:
    ```bash
-   git clone https://github.com/DavidSchmidt00/ai-news-briefing.git
-   cd ai-news-briefing
+   git clone https://github.com/DavidSchmidt00/lowpass.git
+   cd lowpass
    npm install
    ```
 
@@ -116,7 +116,7 @@ npm run start        # Start production server
 
 This repository ships with a multi-stage [`Dockerfile`](Dockerfile) configured for Next.js `standalone` output and **Railway Private Networking**.
 
-Deploy all three services inside the **same Railway project** — only `briefing-dashboard` needs a public domain; `newscope` and `rsshub` stay completely private:
+Deploy all three services inside the **same Railway project** — only `lowpass` needs a public domain; `newscope` and `rsshub` stay completely private:
 
 ### 1. `rsshub` Service (Internal Only)
 - **Source:** Docker Image `diygod/rsshub`
@@ -133,7 +133,7 @@ Deploy all three services inside the **same Railway project** — only `briefing
 - **Public Networking:** Disabled (reachable internally at `http://newscope.railway.internal:8080`)
 - Configure your `config.yml`, persistent volume, and LLM key per the [Newscope docs](https://github.com/umputun/newscope).
 
-### 3. `briefing-dashboard` Service (Public HTTPS)
+### 3. `lowpass` Service (Public HTTPS)
 - **Source:** This GitHub repository (`Dockerfile`)
 - **Persistent Volume:** Mount a Railway Volume at `/app/data` (matches `ENV DATA_DIR=/app/data` in the Dockerfile so briefings, deep dives, settings, bookmarks, and push subscriptions survive redeploys).
 - **Healthcheck Path:** `/api/health`
