@@ -9,7 +9,6 @@ import type {
   DeepDive,
   PushSubscriptionRecord,
   ReferenceArticle,
-  WebFeedConfig,
 } from "./types";
 
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), "data");
@@ -18,7 +17,6 @@ const DEEP_DIVES_DIR = path.join(DATA_DIR, "deep-dives");
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const REFERENCES_FILE = path.join(DATA_DIR, "references.json");
 const FEEDBACK_FILE = path.join(DATA_DIR, "feedback.json");
-const WEB_FEEDS_FILE = path.join(DATA_DIR, "web-feeds.json");
 const BOOKMARKS_FILE = path.join(DATA_DIR, "bookmarks.json");
 const READ_FILE = path.join(DATA_DIR, "read.json");
 const PUSH_SUBS_FILE = path.join(DATA_DIR, "push-subscriptions.json");
@@ -233,41 +231,6 @@ export function mergeFeedbackMap(entries: FeedbackMap): FeedbackMap {
     writeFeedbackFile(current);
   }
   return current;
-}
-
-export function getWebFeeds(): WebFeedConfig[] {
-  ensureDirs();
-  if (!fs.existsSync(WEB_FEEDS_FILE)) return [];
-  try {
-    const parsed = JSON.parse(fs.readFileSync(WEB_FEEDS_FILE, "utf-8"));
-    return Array.isArray(parsed) ? (parsed as WebFeedConfig[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function getWebFeedBySlug(slug: string): WebFeedConfig | null {
-  return getWebFeeds().find((f) => f.slug === slug) ?? null;
-}
-
-function writeWebFeedsFile(feeds: WebFeedConfig[]): void {
-  ensureDirs();
-  const tmpPath = `${WEB_FEEDS_FILE}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(feeds, null, 2), "utf-8");
-  fs.renameSync(tmpPath, WEB_FEEDS_FILE);
-}
-
-export function upsertWebFeed(cfg: WebFeedConfig): WebFeedConfig[] {
-  const existing = getWebFeeds().filter((f) => f.slug !== cfg.slug);
-  const next = [cfg, ...existing];
-  writeWebFeedsFile(next);
-  return next;
-}
-
-export function deleteWebFeed(slug: string): WebFeedConfig[] {
-  const next = getWebFeeds().filter((f) => f.slug !== slug);
-  writeWebFeedsFile(next);
-  return next;
 }
 
 // --- Thematic Bookmark Lists ---

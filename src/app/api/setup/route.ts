@@ -9,7 +9,7 @@ import {
   toggleFeed,
   updatePreferences,
 } from "@/lib/newscope";
-import { deleteWebFeed, getSettings, saveSettings } from "@/lib/store";
+import { getSettings, saveSettings } from "@/lib/store";
 import { appendRssHubAccessKey, getRssHubBaseUrl } from "@/lib/rsshub";
 import type { AppSettings } from "@/lib/types";
 
@@ -137,15 +137,7 @@ export async function DELETE(req: Request) {
     if (!id) {
       return NextResponse.json({ error: "Feed ID required" }, { status: 400 });
     }
-    const existingFeeds = await fetchFeeds().catch(() => []);
-    const targetFeed = existingFeeds.find((f) => f.id === id);
     await deleteFeed(id);
-    if (targetFeed?.url) {
-      const match = targetFeed.url.match(/\/api\/web-feed\/([^/?#]+)/i);
-      if (match?.[1]) {
-        deleteWebFeed(decodeURIComponent(match[1]));
-      }
-    }
     const feeds = await fetchFeeds();
     return NextResponse.json({ ok: true, feeds });
   } catch (err) {
