@@ -1,19 +1,9 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { analyzeAndProposeIngest, validateHttpUrl } from "@/lib/discover";
 import { createFeed, updatePreferences } from "@/lib/newscope";
-import { addReference, deleteReference, getReferences, saveSettings, upsertWebFeed } from "@/lib/store";
-import type { ReferenceArticle } from "@/lib/types";
+import { saveSettings, upsertWebFeed } from "@/lib/store";
 import { getInternalWebFeedUrl, makeWebFeedSlug } from "@/lib/webfeed";
-
-export async function GET() {
-  if (!(await isAuthenticated())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  return NextResponse.json({ references: getReferences() });
-}
 
 export async function POST(req: Request) {
   if (!(await isAuthenticated())) {
@@ -27,34 +17,24 @@ export async function POST(req: Request) {
       note?: string;
     };
 
-    if (typeof body.url !== "string" || !body.url.trim()) {
-      return NextResponse.json({ error: "URL ist erforderlich." }, { status: 400 });
-    }
-
-    try {
-      validateHttpUrl(body.url);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Ungültige URL.";
-      return NextResponse.json({ error: msg }, { status: 400 });
-    }
-
-    if (
-      body.sentiment !== undefined &&
-      body.sentiment !== "like" &&
-      body.sentiment !== "dislike"
-    ) {
+    if (!body.url || typeof body.url !== "string") {
       return NextResponse.json(
-        { error: "Ungültiges Sentiment (erwartet 'like' oder 'dislike')." },
+        { error: "Bitte eine gültige URL angeben." },
         { status: 400 }
       );
     }
 
-    const sentiment = body.sentiment ?? "like";
-    const proposal = await analyzeAndProposeIngest(body.url, sentiment, body.note);
+    const sentiment = body.sentiment === "dislike" ? "dislike" : "like";
+    const proposal = await analyzeAndProposeIngest(
+      body.url,
+      sentiment,
+      typeof body.note === "string" ? body.note : undefined
+    );
+
     return NextResponse.json({ proposal });
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Artikel-Analyse fehlgeschlagen.";
+      err instanceof Error ? err.message : "Analyse fehlgeschlagen.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
@@ -77,8 +57,6 @@ export async function PUT(req: Request) {
       proposedProfile?: string;
       applyStyle?: boolean;
       proposedStyle?: string;
-      saveReference?: boolean;
-      reference?: Omit<ReferenceArticle, "id" | "addedAt">;
     };
 
     const applied = {
@@ -86,7 +64,6 @@ export async function PUT(req: Request) {
       webFeed: false,
       profile: false,
       style: false,
-      reference: false,
     };
 
     if (body.applyFeed) {
@@ -153,69 +130,13 @@ export async function PUT(req: Request) {
       applied.style = true;
     }
 
-    if (body.saveReference) {
-      if (
-        !body.reference ||
-        typeof body.reference.url !== "string" ||
-        !body.reference.url.trim() ||
-        typeof body.reference.title !== "string" ||
-        !body.reference.title.trim()
-      ) {
-        return NextResponse.json(
-          { error: "Referenzartikel benötigt mindestens URL und Titel." },
-          { status: 400 }
-        );
-      }
-      const parsedRefUrl = validateHttpUrl(body.reference.url);
-      const cleanNote = body.reference.note?.trim();
-      const ref: ReferenceArticle = {
-        id: crypto.randomUUID(),
-        url: parsedRefUrl.toString(),
-        title: body.reference.title.trim(),
-        source:
-          body.reference.source?.trim() ||
-          parsedRefUrl.hostname.replace(/^www\./, ""),
-        sentiment: body.reference.sentiment === "dislike" ? "dislike" : "like",
-        essence: body.reference.essence?.trim() || body.reference.title.trim(),
-        ...(cleanNote ? { note: cleanNote } : {}),
-        addedAt: new Date().toISOString(),
-      };
-      addReference(ref);
-      applied.reference = true;
-    }
-
     return NextResponse.json({
       ok: true,
       applied,
-      references: getReferences(),
     });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Aktionen konnten nicht angewendet werden.";
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
-}
-
-export async function DELETE(req: Request) {
-  if (!(await isAuthenticated())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  try {
-    const { searchParams } = new URL(req.url);
-    const id = searchParams.get("id")?.trim();
-    if (!id) {
-      return NextResponse.json(
-        { error: "Referenz-ID ist erforderlich." },
-        { status: 400 }
-      );
-    }
-
-    const references = deleteReference(id);
-    return NextResponse.json({ ok: true, references });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Referenz konnte nicht gelöscht werden.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

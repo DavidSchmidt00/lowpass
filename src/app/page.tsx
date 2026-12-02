@@ -15,11 +15,28 @@ import { LoginGate } from "@/components/LoginGate";
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
+type ValidTab = "briefing" | "feed" | "saved" | "setup";
+
+function parseInitialTab(raw?: string | string[]): ValidTab {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (val === "feed" || val === "saved" || val === "setup" || val === "briefing") {
+    return val;
+  }
+  return "briefing";
+}
+
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string | string[] }>;
+}) {
   const authed = await isAuthenticated();
   if (!authed) {
     return <LoginGate />;
   }
+
+  const resolvedSearchParams = await searchParams;
+  const initialTab = parseInitialTab(resolvedSearchParams?.tab);
 
   const today = getTodayDateStr();
   const dates = listBriefingDates();
@@ -39,6 +56,7 @@ export default async function HomePage() {
 
   return (
     <BriefingApp
+      initialTab={initialTab}
       initialToday={today}
       initialDates={dates}
       initialBriefing={initialBriefing}

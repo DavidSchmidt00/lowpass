@@ -1,7 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import type { Article, DailyBriefing, DeepDive } from "./types";
 import { extractAndGetContent } from "./newscope";
-import { getReferences, getSettings } from "./store";
+import { getSettings } from "./store";
 
 export function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY || process.env.LLM_API_KEY;
@@ -75,25 +75,6 @@ export async function generateDailyBriefing(
     extractedFullText: fullTextMap.get(a.id) || undefined,
   }));
 
-  const references = getReferences();
-  const likedRefs = references.filter((r) => r.sentiment === "like");
-  const dislikedRefs = references.filter((r) => r.sentiment === "dislike");
-  const formatRef = (r: (typeof references)[number]) =>
-    `- "${r.title}" (${r.source}): ${r.essence}${r.note ? ` [Note: ${r.note}]` : ""}`;
-
-  const referencesSection =
-    references.length > 0
-      ? `\nFew-Shot Taste References (calibrate signal selection, technical depth, and tone to these real examples):\n${
-          likedRefs.length > 0
-            ? `Liked gold-standard examples:\n${likedRefs.map(formatRef).join("\n")}\n`
-            : ""
-        }${
-          dislikedRefs.length > 0
-            ? `Disliked anti-examples (avoid similar fluff/angles):\n${dislikedRefs.map(formatRef).join("\n")}\n`
-            : ""
-        }`
-      : "";
-
   const briefingStyle = settings.briefingStyle?.trim();
   const styleSection = briefingStyle
     ? `\nBriefing style profile (follow this tone, technical depth, and density):\n${briefingStyle}\n`
@@ -103,7 +84,7 @@ export async function generateDailyBriefing(
 
 Reader profile:
 ${preferenceSummary || "Experienced software engineer focused on LLMs, AI coding tools, agent harnesses, MCP, and AI-assisted SDLC workflows. Avoids beginner tutorials and hype."}
-${styleSection}${referencesSection}
+${styleSection}
 Today's date: ${dateStr}
 
 Input articles (JSON):

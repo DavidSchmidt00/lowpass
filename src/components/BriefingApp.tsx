@@ -37,7 +37,7 @@ import {
 } from "@/lib/relevance";
 import { BookmarkButton, type BookmarkableArticle } from "./BookmarkButton";
 import { DeepDivePanel, type PendingDeepDiveArticle } from "./DeepDivePanel";
-import { IngestModal, type ReferenceArticle } from "./IngestModal";
+import { IngestModal } from "./IngestModal";
 import { ProfileEditor } from "./ProfileEditor";
 import { PushSettingsCard, type BeforeInstallPromptEvent } from "./PushSettingsCard";
 import { RssHubCatalogModal } from "./RssHubCatalogModal";
@@ -46,6 +46,7 @@ type Tab = "briefing" | "feed" | "saved" | "setup";
 type ColorSchemeOption = "dark" | "light" | "light dark";
 
 interface BriefingAppProps {
+  initialTab?: Tab;
   initialToday: string;
   initialDates: string[];
   initialBriefing: DailyBriefing | null;
@@ -84,6 +85,7 @@ function formatRelativeTime(iso: string): string {
 }
 
 export function BriefingApp({
+  initialTab = "briefing",
   initialToday,
   initialDates,
   initialBriefing,
@@ -92,7 +94,37 @@ export function BriefingApp({
   initialReadMap,
   authEnabled,
 }: BriefingAppProps) {
-  const [tab, setTab] = useState<Tab>("briefing");
+  const [tab, setTabState] = useState<Tab>(initialTab);
+
+  const setTab = useCallback((nextTab: Tab) => {
+    setTabState(nextTab);
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (nextTab === "briefing") {
+      url.searchParams.delete("tab");
+    } else {
+      url.searchParams.set("tab", nextTab);
+    }
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.pushState({ tab: nextTab }, "", nextUrl);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handlePopState = () => {
+      const param = new URLSearchParams(window.location.search).get("tab");
+      if (param === "feed" || param === "saved" || param === "setup" || param === "briefing") {
+        setTabState(param);
+      } else {
+        setTabState("briefing");
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   // Briefing state
   const [today] = useState(initialToday);
@@ -140,7 +172,6 @@ export function BriefingApp({
   const [prefs, setPrefs] = useState<PreferenceProfile | null>(null);
   const [prefDraft, setPrefDraft] = useState("");
   const [feeds, setFeeds] = useState<FeedItem[]>([]);
-  const [references, setReferences] = useState<ReferenceArticle[]>([]);
   const [settings, setSettings] = useState<AppSettings>({
     minScore: 6,
     language: "de",
@@ -292,20 +323,13 @@ export function BriefingApp({
   const loadSetup = useCallback(async () => {
     setSetupRefreshing(true);
     try {
-      const [setupRes, ingestRes] = await Promise.all([
-        fetch("/api/setup"),
-        fetch("/api/ingest"),
-      ]);
+      const setupRes = await fetch("/api/setup");
       if (setupRes.ok) {
         const data = await setupRes.json();
         setPrefs(data.preferences);
         setPrefDraft(data.preferences?.summary || "");
         setFeeds(data.feeds || []);
         if (data.settings) setSettings(data.settings);
-      }
-      if (ingestRes.ok) {
-        const ingestData = await ingestRes.json();
-        setReferences(ingestData.references || []);
       }
     } finally {
       setSetupRefreshing(false);
@@ -701,16 +725,6 @@ export function BriefingApp({
       }
     } finally {
       setFetchingFeedId(null);
-    }
-  }
-
-  async function handleDeleteReference(id: string) {
-    const res = await fetch(`/api/ingest?id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setReferences(data.references || []);
     }
   }
 
@@ -1738,70 +1752,6 @@ export function BriefingApp({
                   <span className="text-xs text-[var(--positive)]">Gespeichert</span>
                 )}
               </div>
-            </section>
-
-            {/* Reference Articles */}
-            <section className="space-y-4 pb-8 border-b border-[var(--border)]">
-              <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--muted)]">
-                Referenz-Artikel ({references.length})
-              </h2>
-
-              {references.length === 0 ? (
-                <p className="text-xs text-[var(--muted)]">
-                  Noch keine Referenz-Artikel gespeichert.
-                </p>
-              ) : (
-                <div className="divide-y divide-[var(--border)]">
-                  {references.map((ref) => (
-                    <div
-                      key={ref.id}
-                      className="py-3 flex items-start justify-between gap-4 text-sm"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className={`font-mono-meta text-xs shrink-0 ${
-                              ref.sentiment === "like"
-                                ? "text-[var(--positive)]"
-                                : "text-[var(--negative)]"
-                            }`}
-                            aria-label={ref.sentiment === "like" ? "Mehr davon" : "Weniger davon"}
-                          >
-                            {ref.sentiment === "like" ? "↑" : "↓"}
-                          </span>
-                          <a
-                            href={ref.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[var(--text)] hover:text-[var(--accent)] transition-colors truncate font-medium"
-                          >
-                            {ref.title}
-                          </a>
-                          {ref.source && (
-                            <span className="font-mono-meta text-xs text-[var(--muted)] shrink-0">
-                              · {ref.source}
-                            </span>
-                          )}
-                        </div>
-                        {ref.essence && (
-                          <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                            {ref.essence}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteReference(ref.id)}
-                        className="p-1 text-[var(--muted)] hover:text-[var(--negative)] transition-colors cursor-pointer shrink-0"
-                        title="Referenz entfernen"
-                        aria-label={`${ref.title} entfernen`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </section>
 
             {/* Feeds Management & Health Check */}

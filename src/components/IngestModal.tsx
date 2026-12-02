@@ -3,17 +3,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 
-export interface ReferenceArticle {
-  id: string;
-  url: string;
-  title: string;
-  source: string;
-  sentiment: "like" | "dislike";
-  essence: string;
-  note?: string;
-  addedAt: string;
-}
-
 export interface WebFeedCandidate {
   slug: string;
   title: string;
@@ -74,7 +63,6 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
   const [profileDraft, setProfileDraft] = useState("");
   const [applyStyle, setApplyStyle] = useState(false);
   const [styleDraft, setStyleDraft] = useState("");
-  const [saveReference, setSaveReference] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -95,7 +83,6 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
       setProfileDraft("");
       setApplyStyle(false);
       setStyleDraft("");
-      setSaveReference(false);
       return;
     }
 
@@ -163,7 +150,6 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
       setProfileDraft(nextProposal.proposedProfile);
       setApplyStyle(Boolean(nextProposal.shouldUpdateStyle));
       setStyleDraft(nextProposal.proposedStyle || nextProposal.currentStyle || "");
-      setSaveReference(false);
       setStep("preview");
     } catch {
       setError("Netzwerkfehler bei der Analyse.");
@@ -205,15 +191,6 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
           proposedProfile: profileDraft.trim(),
           applyStyle,
           proposedStyle: styleDraft.trim(),
-          saveReference,
-          reference: {
-            url: proposal.url,
-            title: proposal.articleTitle,
-            source: proposal.articleSource,
-            sentiment: proposal.sentiment,
-            essence: proposal.articleEssence,
-            note: proposal.note,
-          },
         }),
       });
       const data = await res.json();
@@ -488,22 +465,6 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
                   aria-label="Vorgeschlagenes Briefing-Stilprofil"
                   className="w-full p-2.5 text-xs leading-relaxed rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                 />
-              </div>
-
-              {/* 4. Optional Reference anchor */}
-              <div className="py-3.5 space-y-1">
-                <label className="flex items-center gap-2.5 text-sm text-[var(--text)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={saveReference}
-                    onChange={(e) => setSaveReference(e.target.checked)}
-                    className="rounded border-[var(--border)]"
-                  />
-                  <span>Zusätzlich als Referenz-Beispiel merken</span>
-                </label>
-                <p className="pl-6 text-xs text-[var(--muted)]">
-                  Optionaler Few-Shot-Anker fürs Briefing
-                </p>
               </div>
             </div>
 
