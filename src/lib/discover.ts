@@ -8,12 +8,14 @@ import type {
   IngestProposal,
   WebFeedCandidate,
 } from "./types";
+import { findRssHubCandidates } from "./rsshub";
 import { getInternalWebFeedUrl, proposeWebFeed } from "./webfeed";
 
 const USER_AGENT =
   "Mozilla/5.0 (compatible; AI-News-Briefing/1.0; +https://github.com/newscope)";
 const PAGE_TIMEOUT_MS = 10_000;
 const PROBE_TIMEOUT_MS = 4_000;
+const RSSHUB_PROBE_TIMEOUT_MS = 8_000;
 const MAX_EXCERPT_CHARS = 5_000;
 const MAX_PROFILE_CHARS = 950;
 
@@ -260,20 +262,24 @@ function extractXmlFeedTitle(xmlHead: string, fallback: string): string {
 
 async function probeFeedUrl(
   feedUrl: string,
-  fallbackTitle: string
+  fallbackTitle: string,
+  options?: { timeoutMs?: number; skipHead?: boolean }
 ): Promise<{ url: string; title: string } | null> {
+  const timeoutMs = options?.timeoutMs ?? PROBE_TIMEOUT_MS;
   try {
     // Quick HEAD check first to skip obvious 404/405/non-feed binaries cheaply when supported
-    const headRes = await fetch(feedUrl, {
-      method: "HEAD",
-      headers: { "User-Agent": USER_AGENT },
-      redirect: "follow",
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-      cache: "no-store",
-    }).catch(() => null);
+    if (!options?.skipHead) {
+      const headRes = await fetch(feedUrl, {
+        method: "HEAD",
+        headers: { "User-Agent": USER_AGENT },
+        redirect: "follow",
+        signal: AbortSignal.timeout(timeoutMs),
+        cache: "no-store",
+      }).catch(() => null);
 
-    if (headRes && headRes.status === 404) {
-      return null;
+      if (headRes && headRes.status === 404) {
+        return null;
+      }
     }
 
     const res = await fetch(feedUrl, {
@@ -283,7 +289,7 @@ async function probeFeedUrl(
         Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
       },
       redirect: "follow",
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",
     });
 
@@ -439,6 +445,22 @@ export async function discoverRssFeed(
       title: firstMatch.title,
       method: "well-known",
     });
+  }
+
+  // 5. Optional self-hosted RSSHub Radar route discovery (when RSSHUB_URL is configured)
+  const rsshubCandidates = await findRssHubCandidates(parsed.toString());
+  for (const cand of rsshubCandidates) {
+    const verified = await probeFeedUrl(cand.url, cand.title || siteTitle, {
+      timeoutMs: RSSHUB_PROBE_TIMEOUT_MS,
+      skipHead: true,
+    });
+    if (verified) {
+      return finalize({
+        url: verified.url,
+        title: verified.title,
+        method: "rsshub",
+      });
+    }
   }
 
   return finalize(null);

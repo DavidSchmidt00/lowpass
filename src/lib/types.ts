@@ -84,7 +84,7 @@ export interface ReferenceArticle {
 export interface DiscoveredFeed {
   url: string;
   title: string;
-  method: "link-tag" | "well-known" | "platform";
+  method: "link-tag" | "well-known" | "platform" | "rsshub";
 }
 
 export interface WebFeedConfig {

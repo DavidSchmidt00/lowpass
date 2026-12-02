@@ -58,7 +58,8 @@ In production on **Railway**, this app runs as a Dockerized service alongside a 
 | `src/lib/push.ts` | Web Push (VAPID) notification helper triggered after daily briefing generation. |
 | `src/lib/newscope.ts` | Client + `cheerio` HTML scraper for Newscope articles, feeds, preferences, and feedback. |
 | `src/lib/gemini.ts` | `@google/genai` client, daily briefing prompt/generation, and deep dive generation. |
-| `src/lib/discover.ts` | Article metadata extraction, RSS/Atom auto-discovery, and Gemini profile refinement. |
+| `src/lib/discover.ts` | Article metadata extraction, RSS/Atom auto-discovery (including optional `RSSHUB_URL` Radar lookup), and Gemini profile refinement. |
+| `src/lib/rsshub.ts` | Optional self-hosted RSSHub Radar route matcher (`RSSHUB_URL`, `RSSHUB_ACCESS_KEY`) for sites without native RSS. |
 | `src/lib/webfeed.ts` | Virtual Blog-Watcher RSS 2.0 generator for blogs without native RSS feeds. |
 | `src/lib/auth.ts` | Optional HMAC-SHA256 cookie auth (`briefing_session`) backed by `DASHBOARD_PASSWORD`. |
 | `src/lib/types.ts` | Shared TypeScript interfaces across client, server, and store. |

@@ -55,13 +55,20 @@ export interface ExtractedBlogPost {
 export function makeWebFeedSlug(blogUrl: string): string {
   const parsed = new URL(blogUrl);
   const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
-  const firstSegment = parsed.pathname.split("/").filter(Boolean)[0] || "index";
-  const raw = `${host}-${firstSegment}`;
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  const pathPart =
+    segments.length === 0
+      ? "index"
+      : segments.length === 1
+        ? segments[0]
+        : segments.join("-");
+  const raw = `${host}-${pathPart}`;
   return raw
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 64);
+    .slice(0, 64)
+    .replace(/-+$/, "");
 }
 
 export function getInternalWebFeedUrl(slug: string): string {
@@ -111,7 +118,20 @@ export async function extractBlogPosts(
       ? linkPrefix
       : `/${linkPrefix}`
     : undefined;
-  const prefixNoSlash = normalizedPrefix?.replace(/\/+$/, "");
+  let prefixNoSlash = normalizedPrefix?.replace(/\/+$/, "");
+
+  // If the blog URL redirected to a localized/deeper path ending with the same
+  // prefix (e.g. /blog -> /us/en/blog), align the prefix with the final path.
+  const requestedPath = parsedBlog.pathname.replace(/\/+$/, "") || "/";
+  const finalPath = baseParsed.pathname.replace(/\/+$/, "") || "/";
+  if (
+    prefixNoSlash &&
+    prefixNoSlash === requestedPath &&
+    finalPath !== requestedPath &&
+    finalPath.endsWith(prefixNoSlash)
+  ) {
+    prefixNoSlash = finalPath;
+  }
 
   const seenUrls = new Set<string>();
   const posts: ExtractedBlogPost[] = [];
@@ -238,20 +258,31 @@ export async function proposeWebFeed(
     candidates.push({ blogUrl: clean, linkPrefix });
   };
 
-  if (pathSegments.length >= 1) {
+  const blogSegmentIdx = pathSegments.findIndex((seg) =>
+    BLOG_INDEX_SEGMENTS.includes(`/${seg.toLowerCase()}`)
+  );
+
+  if (blogSegmentIdx === 0) {
     const first = `/${pathSegments[0].toLowerCase()}`;
-    if (BLOG_INDEX_SEGMENTS.includes(first)) {
-      pushCandidate(`${parsed.origin}${first}`, `${first}/`);
+    pushCandidate(`${parsed.origin}${first}`, `${first}/`);
+  } else if (blogSegmentIdx > 0) {
+    const blogRootPath = `/${pathSegments.slice(0, blogSegmentIdx + 1).join("/")}`;
+    const childSegment = pathSegments[blogSegmentIdx + 1]?.toLowerCase();
+    const isLikelyCategoryIndex =
+      pathSegments.length >= blogSegmentIdx + 3 ||
+      (childSegment !== undefined &&
+        BLOG_INDEX_SEGMENTS.includes(`/${childSegment}`));
+    if (isLikelyCategoryIndex) {
+      pushCandidate(`${parsed.origin}${parsed.pathname}`, `${blogRootPath}/`);
     }
+    pushCandidate(`${parsed.origin}${blogRootPath}`, `${blogRootPath}/`);
   }
 
   for (const seg of BLOG_INDEX_SEGMENTS) {
     pushCandidate(`${parsed.origin}${seg}`, `${seg}/`);
   }
 
-  if (pathSegments.length <= 1) {
-    pushCandidate(parsed.toString());
-  }
+  pushCandidate(`${parsed.origin}${parsed.pathname}`);
 
   for (const cand of candidates) {
     try {

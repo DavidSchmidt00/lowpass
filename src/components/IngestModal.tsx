@@ -364,7 +364,12 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
                         onChange={(e) => setApplyFeed(e.target.checked)}
                         className="rounded border-[var(--border)]"
                       />
-                      <span>Feed abonnieren</span>
+                      <span>
+                        Feed abonnieren
+                        {proposal.discoveredFeed.method === "rsshub"
+                          ? " (RSSHub)"
+                          : ""}
+                      </span>
                     </label>
                     <input
                       type="url"

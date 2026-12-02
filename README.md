@@ -85,6 +85,8 @@ npm run start        # Start production server
 | `VAPID_PUBLIC_KEY` | No | auto-generated | Optional Web Push VAPID public key (auto-generated in `DATA_DIR/vapid.json` if omitted). |
 | `VAPID_PRIVATE_KEY` | No | auto-generated | Optional Web Push VAPID private key (auto-generated in `DATA_DIR/vapid.json` if omitted). |
 | `VAPID_SUBJECT` | No | `mailto:briefing@localhost` | Optional `mailto:` or URL subject for Web Push VAPID headers. |
+| `RSSHUB_URL` | No | — | Optional self-hosted RSSHub base URL (e.g., `http://rsshub.railway.internal:1200`) for automatic RSSHub Radar route discovery on non-RSS sites. |
+| `RSSHUB_ACCESS_KEY` | No | — | Optional RSSHub `ACCESS_KEY` appended as `?key=...` if your RSSHub instance requires authentication. |
 | `PORT` | No | `3000` | HTTP server port in production. |
 
 ## Railway Deployment
@@ -97,6 +99,7 @@ Deploy **Newscope** and **ai-news-briefing** in the same Railway project so they
 
 - **Newscope service:** Name it `newscope` (listening on port `8080`), or set `NEWSCOPE_URL` on the dashboard service to `http://<newscope-service-name>.railway.internal:<port>`.
 - **Dashboard service:** Name it `briefing-dashboard` (listening on port `3000`), or set `INTERNAL_SELF_URL` to `http://<dashboard-service-name>.railway.internal:<port>` so Newscope can reach virtual Blog-Watcher feeds at `/api/web-feed/[slug]`.
+- **RSSHub service (optional):** Deploy Docker image `diygod/rsshub` (service name `rsshub`, `PORT=1200`, `CACHE_TYPE=memory`, `CACHE_EXPIRE=1800`) and set `RSSHUB_URL=http://rsshub.railway.internal:1200` on the dashboard service for automatic feed discovery on sites without native RSS (e.g., Uber Engineering, Anthropic Engineering).
 
 ### 2. Persistent Volume
 
