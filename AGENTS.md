@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Guidance for AI coding agents working in the `ai-news-briefing` repository.
+Guidance for AI coding agents working in the **Lowpass** repository.
 
 ## Project Overview
 
-`ai-news-briefing` is a **Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS v4** dashboard that turns scored articles from a **Newscope** backend into curated daily AI & SDLC briefings, interactive deep dives, and taste-anchored preference profiles powered by the **Google Gemini API** (`@google/genai`).
+**Lowpass** is a **Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS v4** dashboard that turns scored articles from a **Newscope** backend (fed by native RSS + **RSSHub**) into curated daily AI & SDLC briefings, interactive deep dives, and LLM-compressed preference profiles powered by the **Google Gemini API** (`@google/genai`).
 
 It has no external database. All local state is persisted as JSON files under `DATA_DIR` (`./data` locally, `/app/data` in Docker).
 
