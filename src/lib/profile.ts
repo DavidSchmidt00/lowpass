@@ -6,6 +6,20 @@ export interface StructuredProfile {
 
 export const MAX_NEWSCOPE_PROFILE_CHARS = 1000;
 
+export function utf8ByteLength(str: string): number {
+  return new TextEncoder().encode(str).length;
+}
+
+export function clampUtf8Bytes(str: string, maxBytes: number): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(str).length <= maxBytes) return str;
+  let end = str.length;
+  while (end > 0 && encoder.encode(str.slice(0, end)).length > maxBytes) {
+    end--;
+  }
+  return str.slice(0, end).trimEnd();
+}
+
 const PREFERS_HEADING_RE =
   /^(?:#{1,4}\s*)?(?:\*\*|__)?(?:strongly\s+prefers?|prefers?|stark\s+bevorzugt|bevorzugt|likes?|interests?)(?:\*\*|__)?\s*:?\s*(.*)$/i;
 

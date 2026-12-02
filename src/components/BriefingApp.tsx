@@ -645,6 +645,27 @@ export function BriefingApp({
     }
   }
 
+  async function handleSaveProfile(nextSummary: string) {
+    const res = await fetch("/api/setup", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        preferenceSummary: nextSummary,
+        preferenceEnabled: true,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    setPrefDraft(nextSummary);
+    setPrefs((prev) =>
+      prev
+        ? { ...prev, summary: nextSummary }
+        : { summary: nextSummary, enabled: true, feedbackCount: 0, lastUpdate: null }
+    );
+  }
+
   async function handleSaveSetup() {
     setSetupSaving(true);
     setSetupSavedNotice(false);
@@ -653,8 +674,6 @@ export function BriefingApp({
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          preferenceSummary: prefDraft,
-          preferenceEnabled: true,
           settings,
         }),
       });
@@ -1654,7 +1673,7 @@ export function BriefingApp({
             <section className="space-y-4 pb-8 border-b border-[var(--border)]">
               <ProfileEditor
                 value={prefDraft}
-                onChange={setPrefDraft}
+                onSaveProfile={handleSaveProfile}
                 feedbackCount={prefs?.feedbackCount}
               />
 

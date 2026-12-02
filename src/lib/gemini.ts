@@ -1,6 +1,12 @@
 import { GoogleGenAI } from "@google/genai";
 import type { Article, DailyBriefing, DeepDive } from "./types";
 import { extractAndGetContent } from "./newscope";
+import {
+  clampUtf8Bytes,
+  parsePreferenceProfile,
+  serializePreferenceProfile,
+  utf8ByteLength,
+} from "./profile";
 import { getSettings } from "./store";
 
 export function getGeminiClient(): GoogleGenAI {
@@ -219,5 +225,87 @@ No fluff, no emojis, write in crisp ${langLabel}.`;
     tradeoffs: parsed.tradeoffs || "",
     keyTakeaways: Array.isArray(parsed.keyTakeaways) ? parsed.keyTakeaways : [],
     generatedAt: new Date().toISOString(),
+  };
+}
+
+export async function refinePreferenceProfile(
+  currentProfile: string,
+  instruction?: string
+): Promise<{
+  proposedProfile: string;
+  changeSummary: string;
+  byteLength: number;
+}> {
+  const settings = getSettings();
+  const model = settings.briefingModel || "gemini-4-hydrogen";
+  const isCompressOnly = !instruction?.trim();
+
+  const prompt = `You are a precision curator maintaining a compact Newscope RSS scoring profile for a senior software engineer.
+
+Newscope enforces a HARD limit of 1000 UTF-8 bytes on the preference summary. Your job is to ${
+    isCompressOnly
+      ? "compress and deduplicate the existing profile into ultra-dense, high-signal bullet points without losing any core preference or avoidance"
+      : "apply the user's instruction to the existing profile while keeping the entire profile compact, consolidated, and strictly under 850 UTF-8 bytes"
+  }.
+
+Current profile (${utf8ByteLength(currentProfile)} UTF-8 bytes):
+${currentProfile || "(Empty profile)"}
+${instruction ? `\nUser instruction:\n"${instruction.trim()}"\n` : ""}
+Return ONLY valid JSON matching this exact schema:
+{
+  "context": "1 crisp line (max 120 chars) describing reader role & signal bar",
+  "prefers": ["Short, high-signal topic/angle bullet 1", "Short bullet 2"],
+  "avoids": ["Short anti-preference bullet 1", "Short bullet 2"],
+  "changeSummary": "1 short German sentence summarizing what was updated or compressed."
+}
+
+Rules:
+- Keep the serialized result STRICTLY <= 850 UTF-8 bytes (target 500-800 bytes so there is headroom for future updates).
+- Write bullets in crisp, telegraphic English (e.g. "AI coding agents & harnesses (Claude Code, MCP, evals)" instead of multi-sentence prose) unless the user explicitly asks for German.
+- Preserve all existing core preferences and avoidances unless the user asks to remove/replace them; merge overlapping points instead of letting the list bloat.
+- Aim for 4-8 concise bullets in "prefers" and 3-6 concise bullets in "avoids".
+- No markdown bolding (**), no fluff, no filler phrases, no emojis.`;
+
+  const ai = getGeminiClient();
+  const response = await ai.models.generateContent({
+    model,
+    contents: prompt,
+    config: {
+      responseMimeType: "application/json",
+      temperature: 0.2,
+    },
+  });
+
+  const raw = stripJsonFences(response.text || "{}");
+  const parsed = JSON.parse(raw) as {
+    context?: string;
+    prefers?: string[];
+    avoids?: string[];
+    changeSummary?: string;
+  };
+
+  let serialized = serializePreferenceProfile({
+    context: typeof parsed.context === "string" ? parsed.context : "",
+    prefers: Array.isArray(parsed.prefers)
+      ? parsed.prefers.filter((s): s is string => typeof s === "string")
+      : [],
+    avoids: Array.isArray(parsed.avoids)
+      ? parsed.avoids.filter((s): s is string => typeof s === "string")
+      : [],
+  });
+
+  if (!serialized.trim()) {
+    serialized = serializePreferenceProfile(parsePreferenceProfile(currentProfile));
+  }
+
+  const proposedProfile = clampUtf8Bytes(serialized, 980);
+  return {
+    proposedProfile,
+    changeSummary:
+      parsed.changeSummary?.trim() ||
+      (isCompressOnly
+        ? "Profil verlustfrei komprimiert."
+        : "Profil anhand deiner Anweisung aktualisiert und verdichtet."),
+    byteLength: utf8ByteLength(proposedProfile),
   };
 }

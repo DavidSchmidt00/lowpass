@@ -1,4 +1,5 @@
 import * as cheerio from "cheerio";
+import { clampUtf8Bytes } from "./profile";
 import type { Article, FeedItem, PreferenceProfile } from "./types";
 
 const NEWSCOPE_URL = (
@@ -210,7 +211,7 @@ export async function updatePreferences(
   await nsFetch("/api/v1/preferences", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ summary: summary.slice(0, 1000), enabled }),
+    body: JSON.stringify({ summary: clampUtf8Bytes(summary, 1000), enabled }),
   });
 }
 

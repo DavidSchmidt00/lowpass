@@ -1,73 +1,189 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Minimize2,
+  RefreshCw,
+  Sparkles,
+  X,
+} from "lucide-react";
 import {
   MAX_NEWSCOPE_PROFILE_CHARS,
   parsePreferenceProfile,
-  serializePreferenceProfile,
-  type StructuredProfile,
+  utf8ByteLength,
 } from "@/lib/profile";
 
 interface ProfileEditorProps {
   value: string;
-  onChange: (nextValue: string) => void;
+  onSaveProfile: (nextValue: string) => Promise<void>;
   feedbackCount?: number;
+}
+
+interface RefineProposal {
+  proposedProfile: string;
+  changeSummary: string;
+  byteLength: number;
+}
+
+function ProfileCards({ raw }: { raw: string }) {
+  const parsed = useMemo(() => parsePreferenceProfile(raw), [raw]);
+
+  return (
+    <div className="space-y-2.5">
+      {parsed.context && (
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)] px-3 py-2 rounded border border-[var(--border)] bg-[var(--surface)]/50">
+          {parsed.context}
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="rounded-md border border-[var(--border)] bg-[var(--surface)]/40 p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded bg-[var(--positive)]/15 text-[var(--positive)]">
+                <ArrowUp className="w-3.5 h-3.5" strokeWidth={2} />
+              </span>
+              <span className="text-xs font-semibold text-[var(--text)]">
+                Strongly Prefers
+              </span>
+            </div>
+            <span className="font-mono-meta text-[11px] text-[var(--muted)]">
+              {parsed.prefers.length}
+            </span>
+          </div>
+
+          {parsed.prefers.length === 0 ? (
+            <p className="text-xs text-[var(--muted)]">Noch keine Punkte.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {parsed.prefers.map((item, idx) => (
+                <li
+                  key={`pref-${idx}`}
+                  className="text-xs leading-relaxed text-[var(--text)] flex items-start gap-2"
+                >
+                  <span
+                    className="mt-1.5 w-1 h-1 rounded-full bg-[var(--positive)] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-md border border-[var(--border)] bg-[var(--surface)]/40 p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded bg-[var(--negative)]/15 text-[var(--negative)]">
+                <ArrowDown className="w-3.5 h-3.5" strokeWidth={2} />
+              </span>
+              <span className="text-xs font-semibold text-[var(--text)]">
+                Strongly Avoids
+              </span>
+            </div>
+            <span className="font-mono-meta text-[11px] text-[var(--muted)]">
+              {parsed.avoids.length}
+            </span>
+          </div>
+
+          {parsed.avoids.length === 0 ? (
+            <p className="text-xs text-[var(--muted)]">Noch keine Ausschlüsse.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {parsed.avoids.map((item, idx) => (
+                <li
+                  key={`avoid-${idx}`}
+                  className="text-xs leading-relaxed text-[var(--text)] flex items-start gap-2"
+                >
+                  <span
+                    className="mt-1.5 w-1 h-1 rounded-full bg-[var(--negative)] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function ProfileEditor({
   value,
-  onChange,
+  onSaveProfile,
   feedbackCount,
 }: ProfileEditorProps) {
-  const [mode, setMode] = useState<"structured" | "raw">("structured");
-  const [newPrefer, setNewPrefer] = useState("");
-  const [newAvoid, setNewAvoid] = useState("");
+  const [instruction, setInstruction] = useState("");
+  const [workingMode, setWorkingMode] = useState<"refine" | "compress" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [proposal, setProposal] = useState<RefineProposal | null>(null);
+  const [savedNotice, setSavedNotice] = useState(false);
 
-  const parsed = useMemo(() => parsePreferenceProfile(value), [value]);
-  const charCount = value.length;
-  const isNearLimit = charCount > 900 && charCount <= MAX_NEWSCOPE_PROFILE_CHARS;
-  const isOverLimit = charCount > MAX_NEWSCOPE_PROFILE_CHARS;
+  const byteCount = useMemo(() => utf8ByteLength(value), [value]);
+  const isNearLimit = byteCount > 850 && byteCount <= MAX_NEWSCOPE_PROFILE_CHARS;
+  const isOverLimit = byteCount > MAX_NEWSCOPE_PROFILE_CHARS;
 
-  const updateProfile = (updater: (current: StructuredProfile) => StructuredProfile) => {
-    const next = updater(parsed);
-    onChange(serializePreferenceProfile(next));
-  };
+  async function runRefine(mode: "refine" | "compress") {
+    if (mode === "refine" && !instruction.trim()) return;
+    setWorkingMode(mode);
+    setError("");
+    setSavedNotice(false);
 
-  const handleAddPrefer = () => {
-    const trimmed = newPrefer.trim();
-    if (!trimmed) return;
-    updateProfile((curr) => ({
-      ...curr,
-      prefers: [...curr.prefers, trimmed],
-    }));
-    setNewPrefer("");
-  };
+    try {
+      const res = await fetch("/api/profile/refine", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentProfile: value,
+          mode,
+          ...(mode === "refine" ? { instruction: instruction.trim() } : {}),
+        }),
+      });
+      const json = (await res.json()) as RefineProposal & { error?: string };
+      if (!res.ok) {
+        throw new Error(json.error || `HTTP ${res.status}`);
+      }
+      setProposal(json);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Profil konnte nicht verarbeitet werden."
+      );
+    } finally {
+      setWorkingMode(null);
+    }
+  }
 
-  const handleAddAvoid = () => {
-    const trimmed = newAvoid.trim();
-    if (!trimmed) return;
-    updateProfile((curr) => ({
-      ...curr,
-      avoids: [...curr.avoids, trimmed],
-    }));
-    setNewAvoid("");
-  };
+  async function handleAcceptProposal() {
+    if (!proposal) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onSaveProfile(proposal.proposedProfile);
+      setProposal(null);
+      setInstruction("");
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2500);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Profil konnte nicht in Newscope gespeichert werden."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
 
-  const handleEditItem = (kind: "prefers" | "avoids", idx: number, text: string) => {
-    updateProfile((curr) => {
-      const copy = [...curr[kind]];
-      copy[idx] = text;
-      return { ...curr, [kind]: copy };
-    });
-  };
-
-  const handleRemoveItem = (kind: "prefers" | "avoids", idx: number) => {
-    updateProfile((curr) => ({
-      ...curr,
-      [kind]: curr[kind].filter((_, i) => i !== idx),
-    }));
-  };
+  const busy = workingMode !== null || saving;
 
   return (
     <div className="space-y-3">
@@ -83,7 +199,7 @@ export function ProfileEditor({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <span
             className={`font-mono-meta text-[11px] ${
               isOverLimit
@@ -92,221 +208,106 @@ export function ProfileEditor({
                   ? "text-[var(--accent)]"
                   : "text-[var(--muted)]"
             }`}
-            title="Newscope speichert maximal 1.000 Zeichen"
+            title="Newscope API-Limit: max. 1.000 UTF-8-Bytes"
           >
-            {charCount} / {MAX_NEWSCOPE_PROFILE_CHARS}
+            {byteCount} / {MAX_NEWSCOPE_PROFILE_CHARS} Bytes
           </span>
 
-          <div className="inline-flex rounded border border-[var(--border)] bg-[var(--surface)] p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setMode("structured")}
-              className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
-                mode === "structured"
-                  ? "bg-[var(--bg)] text-[var(--text)] font-medium shadow-xs"
-                  : "text-[var(--muted)] hover:text-[var(--text)]"
-              }`}
-            >
-              Strukturiert
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("raw")}
-              className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
-                mode === "raw"
-                  ? "bg-[var(--bg)] text-[var(--text)] font-medium shadow-xs"
-                  : "text-[var(--muted)] hover:text-[var(--text)]"
-              }`}
-            >
-              Rohtext
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void runRefine("compress")}
+            disabled={busy || !value.trim()}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-hover)] disabled:opacity-40 transition-colors cursor-pointer"
+            title="Profil verlustfrei durch Gemini verdichten"
+          >
+            {workingMode === "compress" ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" strokeWidth={1.5} />
+            ) : (
+              <Minimize2 className="w-3.5 h-3.5 text-[var(--accent)]" strokeWidth={1.5} />
+            )}
+            <span>Komprimieren</span>
+          </button>
         </div>
       </div>
 
-      {mode === "raw" ? (
-        <textarea
-          rows={6}
-          maxLength={MAX_NEWSCOPE_PROFILE_CHARS}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="w-full p-3 text-sm leading-relaxed rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+      {/* Current read-only structured profile */}
+      <ProfileCards raw={value} />
+
+      {/* LLM Instruction Input */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void runRefine("refine");
+        }}
+        className="flex flex-col sm:flex-row gap-2 pt-0.5"
+      >
+        <input
+          type="text"
+          value={instruction}
+          onChange={(e) => setInstruction(e.target.value)}
+          disabled={busy}
+          placeholder="Profil per Anweisung anpassen (z. B. „Mehr zu Evals & Rust, weniger OpenAI-PR“)…"
+          className="flex-1 px-3 py-1.5 text-sm rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-50"
         />
-      ) : (
-        <div className="space-y-3">
-          {/* Context / Role */}
-          <div className="space-y-1">
-            <label className="block font-mono-meta text-[10px] uppercase tracking-wider text-[var(--muted)]">
-              Rolle & Kontext (optional)
-            </label>
-            <input
-              type="text"
-              value={parsed.context}
-              onChange={(e) =>
-                updateProfile((curr) => ({ ...curr, context: e.target.value }))
-              }
-              placeholder="z. B. Erfahrener Software-Entwickler, sucht High-Signal AI & SDLC Updates"
-              className="w-full px-3 py-1.5 text-sm rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--accent)]"
-            />
-          </div>
-
-          {/* Two columns: Strongly Prefers & Strongly Avoids */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {/* Strongly Prefers */}
-            <div className="rounded-md border border-[var(--border)] bg-[var(--surface)]/50 p-3 space-y-2.5 flex flex-col">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-flex items-center justify-center w-5 h-5 rounded bg-[var(--positive)]/15 text-[var(--positive)]">
-                    <ArrowUp className="w-3.5 h-3.5" strokeWidth={2} />
-                  </span>
-                  <span className="text-xs font-semibold text-[var(--text)]">
-                    Strongly Prefers
-                  </span>
-                </div>
-                <span className="font-mono-meta text-[11px] text-[var(--muted)]">
-                  {parsed.prefers.length}
-                </span>
-              </div>
-
-              <div className="space-y-1.5 flex-1">
-                {parsed.prefers.length === 0 ? (
-                  <p className="text-xs text-[var(--muted)] py-1">
-                    Noch keine Punkte definiert.
-                  </p>
-                ) : (
-                  parsed.prefers.map((item, idx) => (
-                    <div
-                      key={`pref-${idx}`}
-                      className="flex items-start gap-1.5 rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5"
-                    >
-                      <input
-                        type="text"
-                        value={item}
-                        onChange={(e) => handleEditItem("prefers", idx, e.target.value)}
-                        aria-label={`Bevorzugtes Thema ${idx + 1}`}
-                        className="flex-1 min-w-0 bg-transparent text-xs leading-relaxed text-[var(--text)] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveItem("prefers", idx)}
-                        className="p-0.5 text-[var(--muted)] hover:text-[var(--negative)] transition-colors cursor-pointer shrink-0"
-                        title="Punkt entfernen"
-                        aria-label="Punkt entfernen"
-                      >
-                        <X className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 pt-1">
-                <input
-                  type="text"
-                  value={newPrefer}
-                  onChange={(e) => setNewPrefer(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddPrefer();
-                    }
-                  }}
-                  placeholder="Neuen Fokus hinzufügen…"
-                  className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--bg)] text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--positive)]"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddPrefer}
-                  disabled={!newPrefer.trim()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--positive)] disabled:opacity-40 transition-colors cursor-pointer shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[var(--positive)]" strokeWidth={1.75} />
-                  <span>Hinzufügen</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Strongly Avoids */}
-            <div className="rounded-md border border-[var(--border)] bg-[var(--surface)]/50 p-3 space-y-2.5 flex flex-col">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-flex items-center justify-center w-5 h-5 rounded bg-[var(--negative)]/15 text-[var(--negative)]">
-                    <ArrowDown className="w-3.5 h-3.5" strokeWidth={2} />
-                  </span>
-                  <span className="text-xs font-semibold text-[var(--text)]">
-                    Strongly Avoids
-                  </span>
-                </div>
-                <span className="font-mono-meta text-[11px] text-[var(--muted)]">
-                  {parsed.avoids.length}
-                </span>
-              </div>
-
-              <div className="space-y-1.5 flex-1">
-                {parsed.avoids.length === 0 ? (
-                  <p className="text-xs text-[var(--muted)] py-1">
-                    Noch keine Ausschlüsse definiert.
-                  </p>
-                ) : (
-                  parsed.avoids.map((item, idx) => (
-                    <div
-                      key={`avoid-${idx}`}
-                      className="flex items-start gap-1.5 rounded border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5"
-                    >
-                      <input
-                        type="text"
-                        value={item}
-                        onChange={(e) => handleEditItem("avoids", idx, e.target.value)}
-                        aria-label={`Vermiedenes Thema ${idx + 1}`}
-                        className="flex-1 min-w-0 bg-transparent text-xs leading-relaxed text-[var(--text)] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveItem("avoids", idx)}
-                        className="p-0.5 text-[var(--muted)] hover:text-[var(--negative)] transition-colors cursor-pointer shrink-0"
-                        title="Punkt entfernen"
-                        aria-label="Punkt entfernen"
-                      >
-                        <X className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 pt-1">
-                <input
-                  type="text"
-                  value={newAvoid}
-                  onChange={(e) => setNewAvoid(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddAvoid();
-                    }
-                  }}
-                  placeholder="Neuen Ausschluss hinzufügen…"
-                  className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--bg)] text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--negative)]"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddAvoid}
-                  disabled={!newAvoid.trim()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--negative)] disabled:opacity-40 transition-colors cursor-pointer shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[var(--negative)]" strokeWidth={1.75} />
-                  <span>Hinzufügen</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {isOverLimit && (
-            <p className="text-xs text-[var(--negative)]">
-              Hinweis: Newscope schneidet Profile nach {MAX_NEWSCOPE_PROFILE_CHARS} Zeichen ab.
-              Kürze einzelne Punkte leicht, damit nichts verloren geht.
-            </p>
+        <button
+          type="submit"
+          disabled={busy || !instruction.trim()}
+          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-hover)] disabled:opacity-40 transition-colors cursor-pointer shrink-0"
+        >
+          {workingMode === "refine" ? (
+            <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" strokeWidth={1.5} />
+          ) : (
+            <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" strokeWidth={1.5} />
           )}
+          <span>{workingMode === "refine" ? "Aktualisiere…" : "Mit KI anpassen"}</span>
+        </button>
+      </form>
+
+      {savedNotice && (
+        <p className="text-xs text-[var(--positive)]">
+          Profil aktualisiert und mit Newscope synchronisiert.
+        </p>
+      )}
+
+      {error && <p className="text-xs text-[var(--negative)]">{error}</p>}
+
+      {/* Preview of LLM-refined/compressed profile */}
+      {proposal && (
+        <div className="rounded-md border border-[var(--accent)]/50 bg-[var(--accent)]/5 p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-[var(--text)]">
+                Vorschlag (komprimiert auf {proposal.byteLength} / {MAX_NEWSCOPE_PROFILE_CHARS} Bytes)
+              </p>
+              <p className="text-xs text-[var(--muted)]">{proposal.changeSummary}</p>
+            </div>
+            <span className="font-mono-meta text-[11px] px-2 py-0.5 rounded bg-[var(--bg)] border border-[var(--border)] text-[var(--muted)]">
+              {byteCount} → {proposal.byteLength} Bytes
+            </span>
+          </div>
+
+          <ProfileCards raw={proposal.proposedProfile} />
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setProposal(null)}
+              disabled={saving}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-40 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span>Verwerfen</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAcceptProposal()}
+              disabled={saving}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded bg-[var(--accent)] text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" strokeWidth={2} />
+              <span>{saving ? "Speichere…" : "Übernehmen & in Newscope speichern"}</span>
+            </button>
+          </div>
         </div>
       )}
     </div>
