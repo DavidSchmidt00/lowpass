@@ -50,7 +50,7 @@ In production on **Railway**, this app runs as a Dockerized service alongside a 
 | `src/components/PushSettingsCard.tsx` | PWA Service Worker + Web Push subscription controls (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` optional; auto-generated in `DATA_DIR/vapid.json`). |
 | `src/components/DeepDivePanel.tsx` | Slide-over / panel for structured article deep dives. |
 | `src/components/IngestModal.tsx` | URL ingest modal: RSS & RSSHub discovery, Newscope profile & briefing style refinement. |
-| `src/components/ProfileEditor.tsx` | Structured Strongly Prefers / Strongly Avoids editor for Newscope's 1000-char plaintext profile. |
+| `src/components/ProfileEditor.tsx` | Read-only structured Strongly Prefers / Strongly Avoids view with LLM-driven refinement & compression (`/api/profile/refine`) for Newscope's 1000-byte UTF-8 profile limit. |
 | `src/components/RssHubCatalogModal.tsx` | Searchable RSSHub catalog modal with category filters and inline route parameter configuration. |
 | `src/components/LoginGate.tsx` | Password gate rendered when `DASHBOARD_PASSWORD` is configured. |
 | `src/lib/store.ts` | Atomic JSON file persistence (`briefings/`, `deep-dives/`, `settings.json`, `feedback.json`, `bookmarks.json`, `read.json`, `push-subscriptions.json`, `vapid.json`). |
