@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
+import { fetchFreshBriefingArticles } from "@/lib/briefing";
 import { generateDailyBriefing } from "@/lib/gemini";
-import { fetchArticles, getPreferences } from "@/lib/newscope";
+import { getPreferences } from "@/lib/newscope";
 import { sendBriefingPush } from "@/lib/push";
 import {
   getBriefing,
@@ -49,8 +50,8 @@ export async function POST(req: Request) {
   try {
     const settings = getSettings();
     const today = getTodayDateStr();
-    const [{ articles }, prefs] = await Promise.all([
-      fetchArticles({ minScore: settings.minScore, sort: "score", page: 1 }),
+    const [articles, prefs] = await Promise.all([
+      fetchFreshBriefingArticles(settings.minScore, today),
       getPreferences().catch(() => ({
         summary: "",
         enabled: true,

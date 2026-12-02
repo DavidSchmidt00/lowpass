@@ -135,7 +135,7 @@ Return ONLY valid JSON matching this exact schema:
 }
 
 Rules:
-- Select 5 to 8 strongest, non-redundant items for "signals".
+- Select up to 8 (ideally 5 to 8 when enough candidates are available) strongest, non-redundant items for "signals".
 - Select 1 to 2 strongest items (preferring those with extractedFullText) for "deepDives".
 - Write in crisp, natural ${langLabel}. Keep technical terms (LLM, MCP, SDLC, evals, agent harness) in English where natural.
 - Never invent URLs or articleIds — copy them verbatim from the input.`;

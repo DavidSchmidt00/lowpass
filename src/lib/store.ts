@@ -80,6 +80,22 @@ export function listBriefingDates(): string[] {
     .reverse();
 }
 
+export function getRecentBriefings(
+  excludeDate?: string,
+  limit = 14
+): DailyBriefing[] {
+  const dates = listBriefingDates()
+    .filter((d) => !excludeDate || d !== excludeDate)
+    .slice(0, limit);
+
+  const briefings: DailyBriefing[] = [];
+  for (const d of dates) {
+    const b = getBriefing(d);
+    if (b) briefings.push(b);
+  }
+  return briefings;
+}
+
 export function saveDeepDive(deepDive: DeepDive): void {
   ensureDirs();
   const filePath = path.join(DEEP_DIVES_DIR, `${deepDive.articleId}.json`);

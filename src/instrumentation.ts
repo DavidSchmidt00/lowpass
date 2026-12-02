@@ -20,11 +20,13 @@ export async function register() {
 
       const [
         { getBriefing, getSettings, getTodayDateStr, saveBriefing, saveDeepDive },
-        { fetchArticles, getPreferences },
+        { fetchFreshBriefingArticles },
+        { getPreferences },
         { generateDailyBriefing },
         { sendBriefingPush },
       ] = await Promise.all([
         import("./lib/store"),
+        import("./lib/briefing"),
         import("./lib/newscope"),
         import("./lib/gemini"),
         import("./lib/push"),
@@ -36,8 +38,8 @@ export async function register() {
       inFlight = true;
       console.log(`[auto-briefing] Generating daily briefing for ${today}...`);
       const settings = getSettings();
-      const [{ articles }, prefs] = await Promise.all([
-        fetchArticles({ minScore: settings.minScore, sort: "score", page: 1 }),
+      const [articles, prefs] = await Promise.all([
+        fetchFreshBriefingArticles(settings.minScore, today),
         getPreferences().catch(() => ({
           summary: "",
           enabled: true,
@@ -47,7 +49,7 @@ export async function register() {
       ]);
 
       if (articles.length === 0) {
-        console.log("[auto-briefing] No scored articles yet, skipping.");
+        console.log("[auto-briefing] No fresh scored articles yet, skipping.");
         return;
       }
 
