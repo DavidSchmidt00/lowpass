@@ -490,8 +490,10 @@ export async function analyzeAndProposeIngest(
   const parsedUrl = validateHttpUrl(url);
   const cleanNote = note?.trim() || undefined;
 
-  const [pageMeta, existingFeeds, preferences] = await Promise.all([
-    fetchPageMetadata(parsedUrl.toString()),
+  const [pageMetaResult, existingFeeds, preferences] = await Promise.all([
+    fetchPageMetadata(parsedUrl.toString()).catch((err: unknown) => ({
+      error: err instanceof Error ? err : new Error("Artikel konnte nicht geladen werden."),
+    })),
     fetchFeeds().catch(() => [] as FeedItem[]),
     getPreferences().catch(() => ({
       summary: "",
@@ -501,12 +503,36 @@ export async function analyzeAndProposeIngest(
     })),
   ]);
 
+  const fallbackHostname = parsedUrl.hostname.replace(/^www\./, "");
+  let pageMeta: PageMetadata;
+  let fetchError: Error | null = null;
+  if ("error" in pageMetaResult) {
+    fetchError = pageMetaResult.error;
+    pageMeta = {
+      finalUrl: parsedUrl.toString(),
+      title: fallbackHostname,
+      siteName: fallbackHostname,
+      excerpt: "",
+      linkFeeds: [],
+      anchorFeeds: [],
+    };
+  } else {
+    pageMeta = pageMetaResult;
+  }
+
   const { discoveredFeed, alreadySubscribed: rssAlreadySubscribed } =
     await discoverRssFeed(
       pageMeta.finalUrl || parsedUrl.toString(),
       existingFeeds,
       pageMeta
     );
+
+  if (fetchError && !discoveredFeed) {
+    throw fetchError;
+  }
+  if (fetchError && discoveredFeed) {
+    pageMeta.title = discoveredFeed.title || pageMeta.title;
+  }
 
   let webFeedCandidate: WebFeedCandidate | null = null;
   let alreadySubscribed = rssAlreadySubscribed;
@@ -532,8 +558,9 @@ export async function analyzeAndProposeIngest(
   const settings = getSettings();
   const model = settings.briefingModel || "gemini-4-hydrogen";
   const currentProfile = preferences.summary.trim();
+  const currentStyle = (settings.briefingStyle || "").trim();
 
-  const prompt = `You are a sharp, zero-fluff taste-profile curator for an experienced senior software engineer's AI/engineering news reader (Newscope).
+  const prompt = `You are a sharp, zero-fluff taste-profile curator for an experienced senior software engineer's AI/engineering news reader (Newscope) and daily briefing generator.
 
 The reader just submitted an external article URL with sentiment "${sentiment.toUpperCase()}".
 ${cleanNote ? `Reader note: "${cleanNote}"\n` : ""}
@@ -547,22 +574,31 @@ ${pageMeta.excerpt || "(No excerpt extracted)"}
 Current Newscope preference profile (${currentProfile.length} chars, hard max limit is 1000 chars):
 ${currentProfile || "(Empty profile so far)"}
 
+Current Briefing style profile (${currentStyle.length} chars, max 600 chars — controls tone, technical depth, and density of daily briefings):
+${currentStyle || "(Default senior engineer style)"}
+
 Return ONLY valid JSON matching this exact schema:
 {
   "articleEssence": "1 crisp German sentence capturing what makes this article notable (topic + technical depth/style).",
   "shouldUpdateProfile": false,
   "profileChangeReason": "1 short German sentence explaining what broad topic/preference was adjusted, or why the existing profile already covers it.",
-  "proposedProfile": "Updated Newscope preference summary (English or German matching existing profile language), STRICTLY <= 950 characters."
+  "proposedProfile": "Updated Newscope preference summary (English or German matching existing profile language), STRICTLY <= 950 characters.",
+  "shouldUpdateStyle": false,
+  "styleChangeReason": "1 short German sentence explaining what briefing style rule (tone, depth, format) was refined, or why the current style already fits.",
+  "proposedStyle": "Updated concise German briefing style profile, STRICTLY <= 600 characters."
 }
 
 Rules:
-- Default to "shouldUpdateProfile": false! If the current profile already broadly covers the article's domain (e.g., AI coding tools, agents, LLMs, SDLC workflows, engineering teardowns), keep "shouldUpdateProfile": false and keep "proposedProfile" identical to the current profile.
+- Default to "shouldUpdateProfile": false and "shouldUpdateStyle": false! If the current profile/style already covers the article's domain and tone, keep them unchanged.
 - NEVER overfit to a single article: NEVER add narrow single-article buzzwords, specific filenames (such as CLAUDE.md or AGENTS.md), or one-off concepts as permanent core focuses.
 - Set "shouldUpdateProfile": true ONLY if the article introduces a genuinely new BROAD topic area or anti-preference missing from the profile, OR if the reader's explicit note specifically asks to prioritize or avoid something.
+- Set "shouldUpdateStyle": true ONLY if the article or reader note highlights a clear stylistic preference/anti-preference for how briefings should be written (e.g., depth, benchmarks/code tradeoffs, avoiding hype/marketing fluff).
 - "proposedProfile":
   - MUST be <= 950 characters (count carefully; Newscope truncates at 1000).
   - Preserve existing core preferences; do not delete existing topics unless condensing phrasing slightly to fit.
   - Keep additions broad and durable (e.g., category-level interests or avoidances, not article-specific details).
+- "proposedStyle":
+  - MUST be <= 600 characters, crisp German, focused purely on tone, technical depth, and briefing format.
 - No hype, no emojis, stay concrete and technical.`;
 
   const ai = getGeminiClient();
@@ -581,6 +617,9 @@ Rules:
     shouldUpdateProfile?: boolean;
     profileChangeReason?: string;
     proposedProfile?: string;
+    shouldUpdateStyle?: boolean;
+    styleChangeReason?: string;
+    proposedStyle?: string;
   };
 
   const shouldUpdateProfile = Boolean(parsed.shouldUpdateProfile);
@@ -591,6 +630,15 @@ Rules:
   const proposedProfile = clampProfileLength(
     shouldUpdateProfile ? rawProposed : currentProfile || rawProposed
   );
+
+  const shouldUpdateStyle = Boolean(parsed.shouldUpdateStyle);
+  const rawProposedStyle =
+    typeof parsed.proposedStyle === "string" && parsed.proposedStyle.trim()
+      ? parsed.proposedStyle.trim()
+      : currentStyle;
+  const proposedStyle = (
+    shouldUpdateStyle ? rawProposedStyle : currentStyle || rawProposedStyle
+  ).slice(0, 600);
 
   return {
     url: parsedUrl.toString(),
@@ -612,5 +660,13 @@ Rules:
         ? "Präferenzprofil anhand des Artikels verfeinert."
         : "Das bestehende Profil deckt diesen Themenbereich bereits ab."),
     shouldUpdateProfile,
+    currentStyle,
+    proposedStyle,
+    styleChangeReason:
+      parsed.styleChangeReason?.trim() ||
+      (shouldUpdateStyle
+        ? "Briefing-Stilprofil anhand des Artikels verfeinert."
+        : "Das aktuelle Stilprofil passt bereits."),
+    shouldUpdateStyle,
   };
 }

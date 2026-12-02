@@ -94,11 +94,16 @@ export async function generateDailyBriefing(
         }`
       : "";
 
+  const briefingStyle = settings.briefingStyle?.trim();
+  const styleSection = briefingStyle
+    ? `\nBriefing style profile (follow this tone, technical depth, and density):\n${briefingStyle}\n`
+    : "";
+
   const prompt = `You are a sharp, zero-fluff senior AI engineering editor writing a calm morning briefing in ${langLabel} for an experienced software developer.
 
 Reader profile:
 ${preferenceSummary || "Experienced software engineer focused on LLMs, AI coding tools, agent harnesses, MCP, and AI-assisted SDLC workflows. Avoids beginner tutorials and hype."}
-${referencesSection}
+${styleSection}${referencesSection}
 Today's date: ${dateStr}
 
 Input articles (JSON):
@@ -135,7 +140,7 @@ Return ONLY valid JSON matching this exact schema:
 }
 
 Rules:
-- Select up to 8 (ideally 5 to 8 when enough candidates are available) strongest, non-redundant items for "signals".
+- Dynamic length: select only genuinely high-signal, non-redundant items for "signals" (e.g., 2–4 on quiet days, up to 8 on major release days). Never pad with weak filler just to hit a count.
 - Select 1 to 2 strongest items (preferring those with extractedFullText) for "deepDives".
 - Write in crisp, natural ${langLabel}. Keep technical terms (LLM, MCP, SDLC, evals, agent harness) in English where natural.
 - Never invent URLs or articleIds — copy them verbatim from the input.`;

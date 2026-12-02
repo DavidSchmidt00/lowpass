@@ -38,7 +38,9 @@ import {
 import { BookmarkButton, type BookmarkableArticle } from "./BookmarkButton";
 import { DeepDivePanel, type PendingDeepDiveArticle } from "./DeepDivePanel";
 import { IngestModal, type ReferenceArticle } from "./IngestModal";
+import { ProfileEditor } from "./ProfileEditor";
 import { PushSettingsCard, type BeforeInstallPromptEvent } from "./PushSettingsCard";
+import { RssHubCatalogModal } from "./RssHubCatalogModal";
 
 type Tab = "briefing" | "feed" | "saved" | "setup";
 type ColorSchemeOption = "dark" | "light" | "light dark";
@@ -151,6 +153,7 @@ export function BriefingApp({
   const [setupRefreshing, setSetupRefreshing] = useState(false);
   const [fetchingFeedId, setFetchingFeedId] = useState<number | null>(null);
   const [togglingFeedId, setTogglingFeedId] = useState<number | null>(null);
+  const [rssHubCatalogOpen, setRssHubCatalogOpen] = useState(false);
 
   // Theme state (default: dark)
   const [scheme, setScheme] = useState<ColorSchemeOption>("dark");
@@ -1633,26 +1636,38 @@ export function BriefingApp({
               onInstallConsumed={() => setInstallPrompt(null)}
             />
 
-            {/* Preference Profile */}
-            <section className="space-y-3 pb-8 border-b border-[var(--border)]">
-              <div className="flex items-baseline justify-between">
-                <h2 className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--muted)]">
-                  Präferenz-Profil (Newscope)
-                </h2>
-                {prefs && (
-                  <span className="font-mono-meta text-xs text-[var(--muted)]">
-                    {prefs.feedbackCount} Feedbacks gelernt
-                  </span>
-                )}
-              </div>
-
-              <textarea
-                rows={5}
-                maxLength={1000}
+            {/* Preference Profile & Briefing Style */}
+            <section className="space-y-4 pb-8 border-b border-[var(--border)]">
+              <ProfileEditor
                 value={prefDraft}
-                onChange={(e) => setPrefDraft(e.target.value)}
-                className="w-full p-3 text-sm leading-relaxed rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                onChange={setPrefDraft}
+                feedbackCount={prefs?.feedbackCount}
               />
+
+              <div className="space-y-1.5 pt-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <label
+                    htmlFor="briefing-style-input"
+                    className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--muted)]"
+                  >
+                    Briefing-Stilprofil (Tonalität & Tiefe)
+                  </label>
+                  <span className="font-mono-meta text-[11px] text-[var(--muted)]">
+                    {(settings.briefingStyle || "").length} / 600
+                  </span>
+                </div>
+                <textarea
+                  id="briefing-style-input"
+                  rows={2}
+                  maxLength={600}
+                  value={settings.briefingStyle || ""}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, briefingStyle: e.target.value }))
+                  }
+                  placeholder="z. B. Nüchterner Senior-Engineer-Ton ohne Hype. Konkrete Architektur- & API-Details statt Marketing. Dynamische Länge nach Signaldichte."
+                  className="w-full p-2.5 text-sm leading-relaxed rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                 <label className="space-y-1 text-xs text-[var(--muted)]">
@@ -1798,6 +1813,15 @@ export function BriefingApp({
                   (f) => f.enabled && f.errorCount === 0 && !f.lastError && Boolean(f.lastFetched)
                 ).length;
 
+                const titleCounts = new Map<string, number>();
+                for (const f of feeds) {
+                  const key = f.title.trim().toLowerCase();
+                  if (key) titleCounts.set(key, (titleCounts.get(key) || 0) + 1);
+                }
+                const duplicateCount = feeds.filter(
+                  (f) => (titleCounts.get(f.title.trim().toLowerCase()) || 0) > 1
+                ).length;
+
                 return (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
@@ -1816,6 +1840,14 @@ export function BriefingApp({
                               {errorFeeds} Fehler
                             </span>
                           )}
+                          {duplicateCount > 0 && (
+                            <span
+                              className="px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)]"
+                              title="Mehrere Quellen mit identischem Namen erkannt"
+                            >
+                              {duplicateCount} Duplikate
+                            </span>
+                          )}
                           {disabledFeeds > 0 && (
                             <span className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--muted)]">
                               {disabledFeeds} pausiert
@@ -1825,18 +1857,29 @@ export function BriefingApp({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => void loadSetup()}
-                      disabled={setupRefreshing}
-                      className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-50 transition-colors cursor-pointer"
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${setupRefreshing ? "animate-spin" : ""}`}
-                        strokeWidth={1.5}
-                      />
-                      <span>Status prüfen</span>
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setRssHubCatalogOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                      >
+                        <Rss className="w-3.5 h-3.5 text-[var(--accent)]" strokeWidth={1.5} />
+                        <span>RSSHub-Katalog</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void loadSetup()}
+                        disabled={setupRefreshing}
+                        className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${setupRefreshing ? "animate-spin" : ""}`}
+                          strokeWidth={1.5}
+                        />
+                        <span>Status prüfen</span>
+                      </button>
+                    </div>
                   </div>
                 );
               })()}
@@ -1868,6 +1911,11 @@ export function BriefingApp({
 
               <div className="divide-y divide-[var(--border)]">
                 {feeds.map((f) => {
+                  const isDuplicateTitle =
+                    feeds.filter(
+                      (other) =>
+                        other.title.trim().toLowerCase() === f.title.trim().toLowerCase()
+                    ).length > 1;
                   const hasError = f.errorCount > 0 || Boolean(f.lastError);
                   const isFetching = fetchingFeedId === f.id;
                   const isToggling = togglingFeedId === f.id;
@@ -1917,6 +1965,14 @@ export function BriefingApp({
                             >
                               {statusLabel}
                             </span>
+                            {isDuplicateTitle && (
+                              <span
+                                className="font-mono-meta text-[10px] px-1.5 py-0.5 rounded shrink-0 bg-[var(--accent)]/15 text-[var(--accent)]"
+                                title="Möglicherweise doppelt abonnierte Quelle"
+                              >
+                                Duplikat
+                              </span>
+                            )}
                           </div>
                           <p className="font-mono-meta text-xs text-[var(--muted)] truncate">
                             {f.url}
@@ -2043,6 +2099,13 @@ export function BriefingApp({
         onApplied={() => {
           void loadSetup();
         }}
+      />
+
+      <RssHubCatalogModal
+        open={rssHubCatalogOpen}
+        onClose={() => setRssHubCatalogOpen(false)}
+        existingFeeds={feeds}
+        onSubscribed={(nextFeeds) => setFeeds(nextFeeds)}
       />
     </div>
   );

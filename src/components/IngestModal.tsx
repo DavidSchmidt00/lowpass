@@ -37,6 +37,10 @@ export interface IngestProposal {
   proposedProfile: string;
   profileChangeReason: string;
   shouldUpdateProfile: boolean;
+  currentStyle?: string;
+  proposedStyle?: string;
+  styleChangeReason?: string;
+  shouldUpdateStyle?: boolean;
 }
 
 interface IngestModalProps {
@@ -68,7 +72,9 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
   const [webFeedBlogUrl, setWebFeedBlogUrl] = useState("");
   const [applyProfile, setApplyProfile] = useState(false);
   const [profileDraft, setProfileDraft] = useState("");
-  const [saveReference, setSaveReference] = useState(true);
+  const [applyStyle, setApplyStyle] = useState(false);
+  const [styleDraft, setStyleDraft] = useState("");
+  const [saveReference, setSaveReference] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -87,7 +93,9 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
       setWebFeedBlogUrl("");
       setApplyProfile(false);
       setProfileDraft("");
-      setSaveReference(true);
+      setApplyStyle(false);
+      setStyleDraft("");
+      setSaveReference(false);
       return;
     }
 
@@ -153,7 +161,9 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
       );
       setApplyProfile(nextProposal.shouldUpdateProfile);
       setProfileDraft(nextProposal.proposedProfile);
-      setSaveReference(true);
+      setApplyStyle(Boolean(nextProposal.shouldUpdateStyle));
+      setStyleDraft(nextProposal.proposedStyle || nextProposal.currentStyle || "");
+      setSaveReference(false);
       setStep("preview");
     } catch {
       setError("Netzwerkfehler bei der Analyse.");
@@ -193,6 +203,8 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
           webFeedLinkPrefix: proposal.webFeedCandidate?.linkPrefix,
           applyProfile,
           proposedProfile: profileDraft.trim(),
+          applyStyle,
+          proposedStyle: styleDraft.trim(),
           saveReference,
           reference: {
             url: proposal.url,
@@ -452,7 +464,33 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
                 />
               </div>
 
-              {/* 3. Reference anchor */}
+              {/* 3. Briefing Style Profile refinement */}
+              <div className="py-3.5 space-y-2">
+                <label className="flex items-center gap-2.5 text-sm text-[var(--text)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={applyStyle}
+                    onChange={(e) => setApplyStyle(e.target.checked)}
+                    className="rounded border-[var(--border)]"
+                  />
+                  <span>Briefing-Stilprofil anpassen</span>
+                </label>
+                {proposal.styleChangeReason && (
+                  <p className="text-xs text-[var(--muted)]">
+                    {proposal.styleChangeReason}
+                  </p>
+                )}
+                <textarea
+                  rows={3}
+                  maxLength={600}
+                  value={styleDraft}
+                  onChange={(e) => setStyleDraft(e.target.value)}
+                  aria-label="Vorgeschlagenes Briefing-Stilprofil"
+                  className="w-full p-2.5 text-xs leading-relaxed rounded border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+
+              {/* 4. Optional Reference anchor */}
               <div className="py-3.5 space-y-1">
                 <label className="flex items-center gap-2.5 text-sm text-[var(--text)] cursor-pointer">
                   <input
@@ -461,10 +499,10 @@ export function IngestModal({ open, onClose, onApplied }: IngestModalProps) {
                     onChange={(e) => setSaveReference(e.target.checked)}
                     className="rounded border-[var(--border)]"
                   />
-                  <span>Als Referenz-Beispiel merken</span>
+                  <span>Zusätzlich als Referenz-Beispiel merken</span>
                 </label>
                 <p className="pl-6 text-xs text-[var(--muted)]">
-                  Kalibriert zukünftige Daily Briefings
+                  Optionaler Few-Shot-Anker fürs Briefing
                 </p>
               </div>
             </div>

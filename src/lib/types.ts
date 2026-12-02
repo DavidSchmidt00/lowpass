@@ -68,6 +68,7 @@ export interface AppSettings {
   minScore: number;
   language: "de" | "en";
   briefingModel: string;
+  briefingStyle?: string;
 }
 
 export interface ReferenceArticle {
@@ -118,6 +119,10 @@ export interface IngestProposal {
   proposedProfile: string;
   profileChangeReason: string;
   shouldUpdateProfile: boolean;
+  currentStyle?: string;
+  proposedStyle?: string;
+  styleChangeReason?: string;
+  shouldUpdateStyle?: boolean;
 }
 
 export interface BookmarkList {
@@ -152,5 +157,41 @@ export interface PushSubscriptionRecord {
   };
   userAgent?: string;
   createdAt: string;
+}
+
+export interface RssHubCatalogParam {
+  name: string;
+  required: boolean;
+  description?: string;
+  defaultValue?: string;
+  options?: Array<{ value: string; label: string }>;
+}
+
+export interface RssHubCatalogEntry {
+  id: string;
+  namespace: string;
+  namespaceName: string;
+  routeName: string;
+  title: string;
+  path: string;
+  examplePath: string;
+  baseUrl: string;
+  feedUrl: string;
+  siteUrl?: string;
+  categories: string[];
+  description?: string;
+  parameters: RssHubCatalogParam[];
+  requiresConfig: boolean;
+  requiresPuppeteer: boolean;
+}
+
+export interface RssHubCatalogResponse {
+  configured: boolean;
+  entries: RssHubCatalogEntry[];
+  totalMatches: number;
+  totalRoutes: number;
+  totalNamespaces: number;
+  categories: Array<{ name: string; count: number }>;
+  error?: string;
 }
 

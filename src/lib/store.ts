@@ -115,12 +115,16 @@ export function getDeepDive(articleId: number): DeepDive | null {
   }
 }
 
+export const DEFAULT_BRIEFING_STYLE =
+  "Nüchterner Senior-Engineer-Ton ohne Hype. Konkrete Architektur-, API- und Tradeoff-Details statt High-Level-Marketing. Dynamische Länge: lieber 2–3 echte Signale als Füllmaterial.";
+
 export function getSettings(): AppSettings {
   ensureDirs();
   const defaults: AppSettings = {
     minScore: 6.0,
     language: "de",
     briefingModel: process.env.BRIEFING_MODEL || "gemini-4-hydrogen",
+    briefingStyle: DEFAULT_BRIEFING_STYLE,
   };
   if (!fs.existsSync(SETTINGS_FILE)) return defaults;
   try {
@@ -133,7 +137,9 @@ export function getSettings(): AppSettings {
 export function saveSettings(next: Partial<AppSettings>): AppSettings {
   ensureDirs();
   const merged = { ...getSettings(), ...next };
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(merged, null, 2), "utf-8");
+  const tmpPath = `${SETTINGS_FILE}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(merged, null, 2), "utf-8");
+  fs.renameSync(tmpPath, SETTINGS_FILE);
   return merged;
 }
 

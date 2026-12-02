@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { analyzeAndProposeIngest, validateHttpUrl } from "@/lib/discover";
 import { createFeed, updatePreferences } from "@/lib/newscope";
-import { addReference, deleteReference, getReferences, upsertWebFeed } from "@/lib/store";
+import { addReference, deleteReference, getReferences, saveSettings, upsertWebFeed } from "@/lib/store";
 import type { ReferenceArticle } from "@/lib/types";
 import { getInternalWebFeedUrl, makeWebFeedSlug } from "@/lib/webfeed";
 
@@ -75,6 +75,8 @@ export async function PUT(req: Request) {
       webFeedLinkPrefix?: string;
       applyProfile?: boolean;
       proposedProfile?: string;
+      applyStyle?: boolean;
+      proposedStyle?: string;
       saveReference?: boolean;
       reference?: Omit<ReferenceArticle, "id" | "addedAt">;
     };
@@ -83,6 +85,7 @@ export async function PUT(req: Request) {
       feed: false,
       webFeed: false,
       profile: false,
+      style: false,
       reference: false,
     };
 
@@ -134,6 +137,20 @@ export async function PUT(req: Request) {
       }
       await updatePreferences(body.proposedProfile.trim().slice(0, 1000), true);
       applied.profile = true;
+    }
+
+    if (body.applyStyle) {
+      if (
+        typeof body.proposedStyle !== "string" ||
+        !body.proposedStyle.trim()
+      ) {
+        return NextResponse.json(
+          { error: "Stilprofil-Text ist erforderlich." },
+          { status: 400 }
+        );
+      }
+      saveSettings({ briefingStyle: body.proposedStyle.trim().slice(0, 600) });
+      applied.style = true;
     }
 
     if (body.saveReference) {

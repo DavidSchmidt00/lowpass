@@ -10,6 +10,7 @@ import {
   updatePreferences,
 } from "@/lib/newscope";
 import { deleteWebFeed, getSettings, saveSettings } from "@/lib/store";
+import { appendRssHubAccessKey, getRssHubBaseUrl } from "@/lib/rsshub";
 import type { AppSettings } from "@/lib/types";
 
 export async function GET() {
@@ -77,9 +78,15 @@ export async function POST(req: Request) {
     if (!body.url?.trim()) {
       return NextResponse.json({ error: "Feed URL required" }, { status: 400 });
     }
+    const rsshubBase = getRssHubBaseUrl();
+    const rawUrl = body.url.trim();
+    const finalUrl =
+      rsshubBase && rawUrl.startsWith(rsshubBase)
+        ? appendRssHubAccessKey(rawUrl)
+        : rawUrl;
     await createFeed(
-      body.title?.trim() || body.url.trim(),
-      body.url.trim(),
+      body.title?.trim() || finalUrl,
+      finalUrl,
       body.fetchIntervalMinutes || 60
     );
     const feeds = await fetchFeeds();
