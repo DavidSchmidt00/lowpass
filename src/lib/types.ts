@@ -31,6 +31,15 @@ export interface PreferenceProfile {
   lastUpdate: string | null;
 }
 
+export interface SignalSource {
+  articleId: number;
+  title: string;
+  link: string;
+  source: string;
+  score: number;
+  angle?: string;
+}
+
 export interface BriefingSignal {
   articleId: number;
   category: "Models & APIs" | "AI Coding & Tools" | "SDLC & Workflows" | "Engineering";
@@ -40,6 +49,7 @@ export interface BriefingSignal {
   score: number;
   tldr: string;
   relevance: string;
+  sources?: SignalSource[];
 }
 
 export interface DeepDive {
@@ -53,6 +63,7 @@ export interface DeepDive {
   tradeoffs: string;
   keyTakeaways: string[];
   generatedAt: string;
+  sources?: SignalSource[];
 }
 
 export interface DailyBriefing {

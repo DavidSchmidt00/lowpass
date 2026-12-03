@@ -56,6 +56,7 @@ In production on **Railway**, this app runs as a Dockerized service alongside a 
 | `src/lib/store.ts` | Atomic JSON file persistence (`briefings/`, `deep-dives/`, `settings.json`, `feedback.json`, `bookmarks.json`, `read.json`, `push-subscriptions.json`, `vapid.json`). |
 | `src/lib/push.ts` | Web Push (VAPID) notification helper triggered after daily briefing generation. |
 | `src/lib/newscope.ts` | Client + `cheerio` HTML scraper for Newscope articles, feeds, preferences, and feedback. |
+| `src/lib/clustering.ts` | Semantic pre-briefing Cross-Source Story Clustering (many-to-one) and multi-topic roundup/digest splitting (one-to-many). |
 | `src/lib/gemini.ts` | `@google/genai` client, daily briefing prompt/generation, and deep dive generation. |
 | `src/lib/discover.ts` | Article metadata extraction, RSS/Atom & RSSHub Radar auto-discovery, and Gemini profile/style refinement. |
 | `src/lib/rsshub.ts` | Self-hosted RSSHub Radar route matcher and cached catalog search (`RSSHUB_URL`, `RSSHUB_ACCESS_KEY`). |

@@ -29,6 +29,7 @@ import type {
   DeepDive,
   FeedItem,
   PreferenceProfile,
+  SignalSource,
 } from "@/lib/types";
 import {
   BRIEFING_MIN_SCORE_OPTIONS,
@@ -531,6 +532,32 @@ export function BriefingApp({
     }
   }
 
+  function renderClusteredSources(sources?: SignalSource[]) {
+    if (!sources || sources.length <= 1) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+        <span className="font-mono-meta text-[10px] uppercase tracking-wider text-[var(--muted)] mr-0.5">
+          Quellen
+        </span>
+        {sources.map((src) => (
+          <a
+            key={src.link}
+            href={src.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => markRead(src.link)}
+            title={src.title}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)]/60 hover:text-[var(--text)] text-[11px] font-mono-meta text-[var(--text-secondary)] transition-colors"
+          >
+            <span>{src.source}</span>
+            {src.angle && <span className="text-[var(--muted)]">· {src.angle}</span>}
+            <ArrowUpRight className="w-3 h-3 text-[var(--muted)]" strokeWidth={1.5} />
+          </a>
+        ))}
+      </div>
+    );
+  }
+
   function renderArticleActions(
     fb: "like" | "dislike" | null | undefined,
     article: {
@@ -540,6 +567,8 @@ export function BriefingApp({
       feedName: string;
       score: number;
       summary: string;
+      sources?: SignalSource[];
+      focusTopic?: string;
     }
   ) {
     const savedListIds = getSavedListIds(article.link);
@@ -611,11 +640,16 @@ export function BriefingApp({
     feedName: string;
     score: number;
     summary: string;
+    sources?: SignalSource[];
+    focusTopic?: string;
   }) {
     setActiveDeepDive(null);
     setPendingDeepDive({
       title: article.title,
-      feedName: article.feedName,
+      feedName:
+        article.sources && article.sources.length > 1
+          ? `${article.feedName} · +${article.sources.length - 1} weitere Quellen`
+          : article.feedName,
       score: article.score,
       link: article.link,
     });
@@ -626,13 +660,20 @@ export function BriefingApp({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           article: {
-            ...article,
+            id: article.id,
+            title: article.title,
+            link: article.link,
+            feedName: article.feedName,
+            score: article.score,
+            summary: article.summary,
             published: "",
             explanation: "",
             topics: [],
             feedback: null,
             hasContent: false,
           },
+          ...(article.sources && article.sources.length > 1 ? { sources: article.sources } : {}),
+          ...(article.focusTopic ? { focusTopic: article.focusTopic } : {}),
         }),
       });
       const data = await res.json();
@@ -992,12 +1033,16 @@ export function BriefingApp({
                                 feedName: heroSignal.source,
                                 score: heroSignal.score,
                                 summary: heroSignal.tldr,
+                                sources: heroSignal.sources,
+                                focusTopic: heroSignal.title,
                               })}
                             </div>
                           </div>
 
                           <p className="font-mono-meta text-[11px] text-[var(--muted)] truncate">
-                            {heroSignal.source}
+                            {heroSignal.sources && heroSignal.sources.length > 1
+                              ? `${heroSignal.source} · ${heroSignal.sources.length} Quellen`
+                              : heroSignal.source}
                           </p>
                         </div>
 
@@ -1022,6 +1067,8 @@ export function BriefingApp({
                         <p className="text-[14px] sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
                           {heroSignal.tldr}
                         </p>
+
+                        {renderClusteredSources(heroSignal.sources)}
 
                         {heroSignal.relevance && (
                           <div className="pt-2.5 border-t border-[var(--border)] text-xs leading-relaxed text-[var(--muted)]">
@@ -1088,12 +1135,16 @@ export function BriefingApp({
                                     feedName: sig.source,
                                     score: sig.score,
                                     summary: sig.tldr,
+                                    sources: sig.sources,
+                                    focusTopic: sig.title,
                                   })}
                                 </div>
                               </div>
 
                               <p className="font-mono-meta text-[11px] text-[var(--muted)] truncate">
-                                {sig.source}
+                                {sig.sources && sig.sources.length > 1
+                                  ? `${sig.source} · ${sig.sources.length} Quellen`
+                                  : sig.source}
                               </p>
                             </div>
 
@@ -1118,6 +1169,8 @@ export function BriefingApp({
                             <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
                               {sig.tldr}
                             </p>
+
+                            {renderClusteredSources(sig.sources)}
 
                             {sig.relevance && (
                               <p className="pl-3 border-l border-[var(--border)] text-xs leading-relaxed text-[var(--muted)]">
@@ -1147,7 +1200,7 @@ export function BriefingApp({
                         const ddRel = getRelevance(dd.score);
                         return (
                           <article
-                            key={dd.articleId}
+                            key={`${dd.articleId}-${dd.title}`}
                             className="group pl-5 border-l border-[var(--border)] space-y-4"
                           >
                             <header className="space-y-1">
@@ -1160,7 +1213,11 @@ export function BriefingApp({
                                     {ddRel.label}
                                   </span>
                                   <span>·</span>
-                                  <span>{dd.source}</span>
+                                  <span>
+                                    {dd.sources && dd.sources.length > 1
+                                      ? `${dd.source} · ${dd.sources.length} Quellen`
+                                      : dd.source}
+                                  </span>
                                   {read && (
                                     <Check
                                       className="w-3 h-3 text-[var(--positive)]"
@@ -1197,6 +1254,7 @@ export function BriefingApp({
                                   <ArrowUpRight className="w-3.5 h-3.5 shrink-0 text-[var(--muted)]" strokeWidth={1.5} />
                                 </a>
                               </h3>
+                              {renderClusteredSources(dd.sources)}
                             </header>
 
                             <div className="space-y-3 text-sm leading-relaxed text-[var(--text-secondary)]">

@@ -1,5 +1,10 @@
 import { GoogleGenAI } from "@google/genai";
-import type { Article, DailyBriefing, DeepDive } from "./types";
+import {
+  clusterArticlesForBriefing,
+  toSignalSources,
+  type StoryCluster,
+} from "./clustering";
+import type { Article, BriefingSignal, DailyBriefing, DeepDive, SignalSource } from "./types";
 import { extractAndGetContent } from "./newscope";
 import {
   clampUtf8Bytes,
@@ -26,6 +31,49 @@ export function stripJsonFences(text: string): string {
     .trim();
 }
 
+const VALID_CATEGORIES = new Set<BriefingSignal["category"]>([
+  "Models & APIs",
+  "AI Coding & Tools",
+  "SDLC & Workflows",
+  "Engineering",
+]);
+
+function normalizeCategory(raw?: string): BriefingSignal["category"] {
+  if (raw && VALID_CATEGORIES.has(raw as BriefingSignal["category"])) {
+    return raw as BriefingSignal["category"];
+  }
+  return "Engineering";
+}
+
+function selectArticleIdsForExtraction(clusters: StoryCluster[]): number[] {
+  // Prefer dedicated standalone clusters for deep dives, then top overall clusters
+  const prioritized = [
+    ...clusters.filter((c) => !c.isMultiTopicSplit),
+    ...clusters.filter((c) => c.isMultiTopicSplit),
+  ].slice(0, 3);
+
+  const ids: number[] = [];
+  const seen = new Set<number>();
+
+  for (const cluster of prioritized) {
+    if (!seen.has(cluster.primaryArticle.id)) {
+      seen.add(cluster.primaryArticle.id);
+      ids.push(cluster.primaryArticle.id);
+    }
+    // For multi-source clusters, also extract up to 1 complementary source (max 4 total)
+    if (ids.length < 4 && cluster.sources.length > 1) {
+      const secondary = cluster.sources[1].article;
+      if (!seen.has(secondary.id)) {
+        seen.add(secondary.id);
+        ids.push(secondary.id);
+      }
+    }
+    if (ids.length >= 4) break;
+  }
+
+  return ids;
+}
+
 export async function generateDailyBriefing(
   articles: Article[],
   preferenceSummary: string,
@@ -35,12 +83,7 @@ export async function generateDailyBriefing(
   const model = settings.briefingModel || "gemini-4-hydrogen";
   const langLabel = settings.language === "en" ? "English" : "German";
 
-  // Pick top candidates (sorted by score desc, max 24)
-  const candidates = [...articles]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 24);
-
-  if (candidates.length === 0) {
+  if (articles.length === 0) {
     return {
       date: dateStr,
       generatedAt: new Date().toISOString(),
@@ -54,31 +97,73 @@ export async function generateDailyBriefing(
     };
   }
 
-  // Pre-fetch extracted full text for top 2 articles for rich deep dives
-  const topForDeepDive = candidates.slice(0, 2);
+  const ai = getGeminiClient();
+
+  // Stage 1: Semantic Cross-Source Story Clustering + Multi-Topic Roundup Decomposition
+  const clusters = await clusterArticlesForBriefing(ai, articles, {
+    preferenceSummary,
+    language: settings.language,
+    model,
+  });
+
+  if (clusters.length === 0) {
+    return {
+      date: dateStr,
+      generatedAt: new Date().toISOString(),
+      model,
+      lead:
+        settings.language === "en"
+          ? "No scored articles available yet."
+          : "Noch keine bewerteten Artikel für heute vorhanden.",
+      signals: [],
+      deepDives: [],
+    };
+  }
+
+  const topClusters = clusters.slice(0, 18);
+  const clusterMap = new Map(topClusters.map((c) => [c.clusterId, c]));
+  const articleToCluster = new Map<number, StoryCluster>();
+  for (const c of topClusters) {
+    if (!articleToCluster.has(c.primaryArticle.id)) {
+      articleToCluster.set(c.primaryArticle.id, c);
+    }
+  }
+
+  // Stage 2: Pre-fetch extracted full text for top distinct story clusters
+  const extractIds = selectArticleIdsForExtraction(topClusters);
+  const articleLookup = new Map(articles.map((a) => [a.id, a]));
   const fullTexts = await Promise.all(
-    topForDeepDive.map(async (art) => {
-      const content = await extractAndGetContent(art.id);
+    extractIds.map(async (articleId) => {
+      const content = await extractAndGetContent(articleId);
+      const fallbackSummary = articleLookup.get(articleId)?.summary || "";
       return {
-        articleId: art.id,
-        fullText: content ? content.slice(0, 9000) : art.summary,
+        articleId,
+        fullText: content ? content.slice(0, 8000) : fallbackSummary,
       };
     })
   );
-
   const fullTextMap = new Map(fullTexts.map((f) => [f.articleId, f.fullText]));
 
-  const articleInput = candidates.map((a) => ({
-    articleId: a.id,
-    title: a.title,
-    source: a.feedName,
-    link: a.link,
-    score: a.score,
-    published: a.published,
-    topics: a.topics,
-    summary: a.summary,
-    explanation: a.explanation,
-    extractedFullText: fullTextMap.get(a.id) || undefined,
+  const clusterInput = topClusters.map((c) => ({
+    clusterId: c.clusterId,
+    topic: c.topic,
+    ...(c.focus ? { focus: c.focus } : {}),
+    isMultiTopicSplit: c.isMultiTopicSplit,
+    score: c.score,
+    sourceCount: c.sources.length,
+    sources: c.sources.map(({ article, angle }) => ({
+      articleId: article.id,
+      source: article.feedName,
+      title: article.title,
+      link: article.link,
+      score: article.score,
+      published: article.published,
+      ...(angle ? { angle } : {}),
+      topics: article.topics,
+      summary: article.summary,
+      explanation: article.explanation,
+      extractedFullText: fullTextMap.get(article.id) || undefined,
+    })),
   }));
 
   const briefingStyle = settings.briefingStyle?.trim();
@@ -86,6 +171,7 @@ export async function generateDailyBriefing(
     ? `\nBriefing style profile (follow this tone, technical depth, and density):\n${briefingStyle}\n`
     : "";
 
+  // Stage 3: Synthesize Briefing Signals & Deep Dives from atomic StoryClusters
   const prompt = `You are a sharp, zero-fluff senior AI engineering editor writing a calm morning briefing in ${langLabel} for an experienced software developer.
 
 Reader profile:
@@ -93,31 +179,25 @@ ${preferenceSummary || "Experienced software engineer focused on LLMs, AI coding
 ${styleSection}
 Today's date: ${dateStr}
 
-Input articles (JSON):
-${JSON.stringify(articleInput, null, 2)}
+Pre-clustered candidate stories (JSON). Each cluster represents ONE focused topic/event and may combine multiple sources (e.g. official blog + analysis + discussion):
+${JSON.stringify(clusterInput, null, 2)}
 
 Return ONLY valid JSON matching this exact schema:
 {
   "lead": "1-2 nüchterne, sachliche Sätze, die kurz benennen, worum sich die heutigen Artikel und Releases konkret drehen (z. B. 'Heute geht es vor allem um ...'). KEINE pathetischen Makro-Behauptungen wie 'Der Fokus verschiebt sich heute von X zu Y' oder 'Die Branche bewegt sich heute hin zu...'. Kein Hype, keine Emojis.",
   "signals": [
     {
-      "articleId": 123,
+      "clusterId": "c1",
       "category": "Models & APIs" | "AI Coding & Tools" | "SDLC & Workflows" | "Engineering",
-      "title": "Exact or slightly tightened clear title",
-      "link": "Exact original URL from input",
-      "source": "Feed name",
-      "score": 8.7,
-      "tldr": "Exactly 2 crisp, information-dense sentences in ${langLabel}.",
+      "title": "Focused, crisp single-topic headline in ${langLabel}",
+      "tldr": "Exactly 2 crisp, information-dense sentences in ${langLabel} synthesizing all sources in this cluster.",
       "relevance": "1 concise sentence explaining the concrete practical angle for this reader."
     }
   ],
   "deepDives": [
     {
-      "articleId": 123,
-      "title": "Article title",
-      "source": "Feed name",
-      "link": "Exact original URL",
-      "score": 9.1,
+      "clusterId": "c1",
+      "title": "Focused single-topic title in ${langLabel}",
       "coreIdea": "2-4 dense, concrete sentences explaining what was actually built, changed, or discovered.",
       "sdlcImpact": "2-3 sentences on concrete impact for AI coding tools, agent workflows, architecture, or SDLC.",
       "tradeoffs": "1-2 honest sentences on caveats, limitations, or hype vs. reality.",
@@ -127,12 +207,14 @@ Return ONLY valid JSON matching this exact schema:
 }
 
 Rules:
-- Dynamic length: select only genuinely high-signal, non-redundant items for "signals" (e.g., 2–4 on quiet days, up to 8 on major release days). Never pad with weak filler just to hit a count.
-- Select 1 to 2 strongest items (preferring those with extractedFullText) for "deepDives".
+- ONE topic per Signal and ONE topic per Deep Dive: NEVER mix unrelated topics into one signal or deep dive.
+- If a cluster includes a "focus" field (split from a multi-topic roundup/newsletter), cover ONLY that specific focused topic and completely ignore all unrelated topics mentioned in the roundup article.
+- When a cluster has multiple sources (sourceCount > 1), synthesize the strongest concrete facts and perspectives across all of its sources into ONE dense signal/deep dive.
+- Dynamic length: select only genuinely high-signal, non-redundant clusters for "signals" (e.g., 2–4 on quiet days, up to 8 on major release days). Never emit the same clusterId twice. Never pad with weak filler.
+- Select 1 to 2 strongest single-topic clusters (preferring those with extractedFullText and non-roundup primary sources) for "deepDives".
 - Write in crisp, natural ${langLabel}. Keep technical terms (LLM, MCP, SDLC, evals, agent harness) in English where natural.
-- Never invent URLs or articleIds — copy them verbatim from the input.`;
+- Copy clusterId verbatim from the input — never invent clusterIds.`;
 
-  const ai = getGeminiClient();
   const response = await ai.models.generateContent({
     model,
     contents: prompt,
@@ -145,47 +227,133 @@ Rules:
   const raw = stripJsonFences(response.text || "{}");
   const parsed = JSON.parse(raw) as {
     lead?: string;
-    signals?: DailyBriefing["signals"];
-    deepDives?: Omit<DeepDive, "generatedAt">[];
+    signals?: Array<{
+      clusterId?: string;
+      articleId?: number;
+      category?: string;
+      title?: string;
+      tldr?: string;
+      relevance?: string;
+    }>;
+    deepDives?: Array<{
+      clusterId?: string;
+      articleId?: number;
+      title?: string;
+      coreIdea?: string;
+      sdlcImpact?: string;
+      tradeoffs?: string;
+      keyTakeaways?: string[];
+    }>;
+  };
+
+  const resolveCluster = (item: { clusterId?: string; articleId?: number }): StoryCluster | undefined => {
+    if (item.clusterId && clusterMap.has(item.clusterId)) {
+      return clusterMap.get(item.clusterId);
+    }
+    if (typeof item.articleId === "number") {
+      return articleToCluster.get(item.articleId);
+    }
+    return undefined;
   };
 
   const now = new Date().toISOString();
+
+  const usedSignalClusters = new Set<string>();
+  const signals: BriefingSignal[] = [];
+  for (const s of Array.isArray(parsed.signals) ? parsed.signals : []) {
+    const cluster = resolveCluster(s);
+    if (!cluster || usedSignalClusters.has(cluster.clusterId)) continue;
+    usedSignalClusters.add(cluster.clusterId);
+
+    const sources = toSignalSources(cluster);
+    signals.push({
+      articleId: cluster.primaryArticle.id,
+      category: normalizeCategory(s.category),
+      title: s.title?.trim() || cluster.topic,
+      link: cluster.primaryArticle.link,
+      source: cluster.primaryArticle.feedName,
+      score: cluster.score,
+      tldr: s.tldr?.trim() || cluster.primaryArticle.summary,
+      relevance: s.relevance?.trim() || "",
+      ...(sources.length > 1 ? { sources } : {}),
+    });
+  }
+
+  const usedDeepDiveClusters = new Set<string>();
+  const deepDives: DeepDive[] = [];
+  for (const d of Array.isArray(parsed.deepDives) ? parsed.deepDives : []) {
+    const cluster = resolveCluster(d);
+    if (!cluster || usedDeepDiveClusters.has(cluster.clusterId)) continue;
+    usedDeepDiveClusters.add(cluster.clusterId);
+
+    const sources = toSignalSources(cluster);
+    deepDives.push({
+      articleId: cluster.primaryArticle.id,
+      title: d.title?.trim() || cluster.topic,
+      source: cluster.primaryArticle.feedName,
+      link: cluster.primaryArticle.link,
+      score: cluster.score,
+      coreIdea: d.coreIdea?.trim() || cluster.primaryArticle.summary,
+      sdlcImpact: d.sdlcImpact?.trim() || "",
+      tradeoffs: d.tradeoffs?.trim() || "",
+      keyTakeaways: Array.isArray(d.keyTakeaways)
+        ? d.keyTakeaways.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+        : [],
+      generatedAt: now,
+      ...(sources.length > 1 ? { sources } : {}),
+    });
+  }
+
   return {
     date: dateStr,
     generatedAt: now,
     model,
     lead: parsed.lead || "",
-    signals: Array.isArray(parsed.signals) ? parsed.signals : [],
-    deepDives: Array.isArray(parsed.deepDives)
-      ? parsed.deepDives.map((d) => ({ ...d, generatedAt: now }))
-      : [],
+    signals,
+    deepDives,
   };
 }
 
 export async function generateSingleDeepDive(
   article: Article,
   fullText: string,
-  preferenceSummary: string
+  preferenceSummary: string,
+  opts?: {
+    focusTopic?: string;
+    sources?: SignalSource[];
+    additionalTexts?: Array<{ source: string; title: string; text: string }>;
+  }
 ): Promise<DeepDive> {
   const settings = getSettings();
   const model = settings.briefingModel || "gemini-4-hydrogen";
   const langLabel = settings.language === "en" ? "English" : "German";
 
+  const focusSection = opts?.focusTopic
+    ? `\nFocused topic scope (IMPORTANT: analyze ONLY this specific topic and ignore unrelated stories if the article is a multi-topic roundup):\n${opts.focusTopic}\n`
+    : "";
+
+  const extraSourcesSection =
+    opts?.additionalTexts && opts.additionalTexts.length > 0
+      ? `\nAdditional clustered sources covering the same story:\n${opts.additionalTexts
+          .map((s) => `--- ${s.source}: ${s.title} ---\n${s.text.slice(0, 4500)}`)
+          .join("\n\n")}\n`
+      : "";
+
   const prompt = `You are a sharp, zero-fluff senior AI engineering editor writing a concise technical deep dive in ${langLabel}.
 
 Reader profile:
 ${preferenceSummary || "Experienced software engineer focused on LLMs, AI coding tools, MCP, and AI-SDLC workflows."}
-
-Article metadata:
+${focusSection}
+Primary article metadata:
 - Title: ${article.title}
 - Source: ${article.feedName}
 - URL: ${article.link}
 - Score: ${article.score}
 - Summary: ${article.summary}
 
-Extracted article text:
+Extracted primary article text:
 ${(fullText || article.summary).slice(0, 14000)}
-
+${extraSourcesSection}
 Return ONLY valid JSON matching this schema:
 {
   "coreIdea": "3-4 information-dense sentences explaining the core technical mechanism, release, or argument.",
@@ -225,6 +393,7 @@ No fluff, no emojis, write in crisp ${langLabel}.`;
     tradeoffs: parsed.tradeoffs || "",
     keyTakeaways: Array.isArray(parsed.keyTakeaways) ? parsed.keyTakeaways : [],
     generatedAt: new Date().toISOString(),
+    ...(opts?.sources && opts.sources.length > 1 ? { sources: opts.sources } : {}),
   };
 }
 

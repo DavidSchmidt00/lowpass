@@ -382,20 +382,43 @@ export function DeepDivePanel({
                   );
                 })()}
                 <span>·</span>
-                <span>{deepDive.source}</span>
+                <span>
+                  {deepDive.sources && deepDive.sources.length > 1
+                    ? `${deepDive.source} · +${deepDive.sources.length - 1} weitere Quellen`
+                    : deepDive.source}
+                </span>
               </div>
               <h2 className="text-xl font-medium tracking-tight leading-snug text-[var(--text)]">
                 {deepDive.title}
               </h2>
-              <a
-                href={deepDive.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] transition-colors"
-              >
-                Originalartikel öffnen
-                <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} />
-              </a>
+              {deepDive.sources && deepDive.sources.length > 1 ? (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {deepDive.sources.map((src) => (
+                    <a
+                      key={src.link}
+                      href={src.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={src.title}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)]/60 hover:text-[var(--text)] text-[11px] font-mono-meta text-[var(--text-secondary)] transition-colors"
+                    >
+                      <span>{src.source}</span>
+                      {src.angle && <span className="text-[var(--muted)]">· {src.angle}</span>}
+                      <ArrowUpRight className="w-3 h-3 text-[var(--muted)]" strokeWidth={1.5} />
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <a
+                  href={deepDive.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] transition-colors"
+                >
+                  Originalartikel öffnen
+                  <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+                </a>
+              )}
             </header>
 
             <section className="space-y-2">

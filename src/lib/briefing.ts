@@ -45,10 +45,22 @@ export function filterFreshBriefingArticles(
     for (const s of b.signals) {
       seenIds.add(s.articleId);
       if (s.link) seenLinks.add(normalizeArticleUrl(s.link));
+      if (Array.isArray(s.sources)) {
+        for (const src of s.sources) {
+          seenIds.add(src.articleId);
+          if (src.link) seenLinks.add(normalizeArticleUrl(src.link));
+        }
+      }
     }
     for (const dd of b.deepDives) {
       seenIds.add(dd.articleId);
       if (dd.link) seenLinks.add(normalizeArticleUrl(dd.link));
+      if (Array.isArray(dd.sources)) {
+        for (const src of dd.sources) {
+          seenIds.add(src.articleId);
+          if (src.link) seenLinks.add(normalizeArticleUrl(src.link));
+        }
+      }
     }
   }
 

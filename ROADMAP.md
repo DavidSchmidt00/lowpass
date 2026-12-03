@@ -6,11 +6,7 @@ Geplante Erweiterungen und Produktideen für **Lowpass** (RSSHub + Newscope + Go
 
 ## Next (Hohe Priorität)
 
-### 1. Cross-Source Story Clustering
-- **Problem:** Große Releases (z. B. ein neues Modell oder Framework-Update) erscheinen oft in 4–6 Feeds gleichzeitig und belegen unnötig Platz im Feed oder Briefing.
-- **Ziel:** Artikel zum selben Ereignis/Thema vor der Briefing-Generierung semantisch bündeln und als **ein einziges, verdichtetes Signal** mit allen relevanten Quellenlinks (z. B. offizieller Blog + Engineering-Analyse + HN-Diskussion) ausgeben.
-
-### 2. Upstream-Contribution an `umputun/newscope` *(optional)*
+### 1. Upstream-Contribution an `umputun/newscope` *(optional)*
 - PR in `umputun/newscope`, um den Widerspruch zwischen dem Auto-Updater-Prompt (`200-300 words`) und dem harten `len(summary) > 1000`-UTF-8-Byte-Limit in `server/rest.go` & `server/htmx_handlers.go` zu beheben (`utf8.RuneCountInString` + höheres/konfigurierbares Limit).
 
 ---
@@ -26,6 +22,7 @@ Geplante Erweiterungen und Produktideen für **Lowpass** (RSSHub + Newscope + Go
 
 ## Zuletzt umgesetzt
 
+- [x] **Cross-Source Story Clustering & Multi-Topic-Roundup-Splitting** (`src/lib/clustering.ts`): Semantische Vor-Bündelung mehrerer Quellen zum selben Ereignis als verdichtetes Signal/Deep Dive mit allen Quellenlinks + automatisches Aufteilen von Multi-Topic-Newslettern/Roundups (z. B. Latent Space) in einzelne thematisch fokussierte Signale
 - [x] **RSSHub auf Railway** (interner Service ohne Public Networking) + Anbindung ans Dashboard (`RSSHUB_URL`)
 - [x] **In-App RSSHub-Katalog** (`/api/rsshub/catalog`) mit Volltextsuche, Kategorie-Filtern und Inline-Parameter-Builder
 - [x] **403- & Locale-Fallback** für RSSHub-Radar beim URL-Ingest

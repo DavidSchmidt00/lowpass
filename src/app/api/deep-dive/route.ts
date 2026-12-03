@@ -3,7 +3,7 @@ import { isAuthenticated } from "@/lib/auth";
 import { generateSingleDeepDive } from "@/lib/gemini";
 import { extractAndGetContent, getPreferences } from "@/lib/newscope";
 import { getDeepDive, saveDeepDive } from "@/lib/store";
-import type { Article } from "@/lib/types";
+import type { Article, SignalSource } from "@/lib/types";
 
 export async function POST(req: Request) {
   if (!(await isAuthenticated())) {
@@ -11,20 +11,33 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = (await req.json()) as { article?: Article; force?: boolean };
+    const body = (await req.json()) as {
+      article?: Article;
+      sources?: SignalSource[];
+      focusTopic?: string;
+      force?: boolean;
+    };
     const article = body.article;
     if (!article?.id || !article?.title) {
       return NextResponse.json({ error: "Article required" }, { status: 400 });
     }
 
+    const sources = Array.isArray(body.sources) ? body.sources : undefined;
+    const focusTopic = body.focusTopic?.trim() || undefined;
+
     if (!body.force) {
       const cached = getDeepDive(article.id);
-      if (cached) {
+      const cacheMatchesFocus = !focusTopic || cached?.title === article.title;
+      if (cached && cacheMatchesFocus) {
         return NextResponse.json({ deepDive: cached, cached: true });
       }
     }
 
-    const [fullText, prefs] = await Promise.all([
+    const secondarySources = (sources || [])
+      .filter((s) => s.articleId && s.articleId !== article.id)
+      .slice(0, 2);
+
+    const [fullText, prefs, ...secondaryTexts] = await Promise.all([
       extractAndGetContent(article.id),
       getPreferences().catch(() => ({
         summary: "",
@@ -32,9 +45,22 @@ export async function POST(req: Request) {
         feedbackCount: 0,
         lastUpdate: null,
       })),
+      ...secondarySources.map((s) => extractAndGetContent(s.articleId).catch(() => "")),
     ]);
 
-    const deepDive = await generateSingleDeepDive(article, fullText, prefs.summary);
+    const additionalTexts = secondarySources
+      .map((s, idx) => ({
+        source: s.source,
+        title: s.title,
+        text: secondaryTexts[idx] || "",
+      }))
+      .filter((item) => item.text.trim().length > 0);
+
+    const deepDive = await generateSingleDeepDive(article, fullText, prefs.summary, {
+      focusTopic,
+      sources,
+      additionalTexts,
+    });
     saveDeepDive(deepDive);
     return NextResponse.json({ deepDive, cached: false });
   } catch (err) {

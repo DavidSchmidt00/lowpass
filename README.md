@@ -48,8 +48,9 @@ flowchart LR
 ## Key Features
 
 - **Dynamic Daily Briefings** — Synthesizes top-scored articles into a sober, zero-fluff executive lead, a highlighted **#1 Signal**, and categorized signals (*Models & APIs*, *AI Coding & Tools*, *SDLC & Workflows*, *Engineering*). Signal count scales dynamically with actual news density (2–4 on quiet days, up to 8 on major release days — no filler).
+- **Cross-Source Story Clustering & Roundup Splitting** — Semantically clusters candidate articles *before* briefing generation: multiple feeds covering the same release/event are merged into **one condensed signal** with clickable source links and angle tags (e.g. official blog, engineering analysis, HN discussion), while multi-topic newsletters/digests (e.g. *Latent Space* roundups) are split into separate, single-topic signals.
 - **Briefing Style Profile** — Dedicated style configuration (`briefingStyle`) controlling tone, technical depth, and density independently from Newscope's topic scoring.
-- **Structured Deep Dives** — One-click, cached deep-dive analyses (core idea, SDLC impact, trade-offs, key takeaways) generated from full extracted article text.
+- **Structured Deep Dives** — One-click, cached deep-dive analyses (core idea, SDLC impact, trade-offs, key takeaways) generated from full extracted article text — synthesizing complementary clustered sources and honoring focused topic scopes.
 - **LLM-Driven Preference Profile** — Displays your Newscope profile as clean **Strongly Prefers** / **Strongly Avoids** cards with a live UTF-8 byte counter (`X / 1000 Bytes`). Refine it via natural-language instructions or click **Compress** to losslessly condense it within Newscope's 1,000-byte API limit — with a before/after preview before syncing.
 - **Built-In RSSHub Catalog & Auto-Discovery** — Browse and search your self-hosted RSSHub instance (`/api/namespace`) directly inside **Setup → Quellen**, filter by category, configure dynamic route parameters inline, and subscribe in one click. Pasting any article URL in **Ingest (`⌘K`)** automatically checks native RSS/Atom feeds and RSSHub Radar (including `403` and locale-prefix fallbacks).
 - **Source Health & Duplicate Warnings** — Per-feed status badges, manual fetch triggers, and automatic duplicate feed warnings.
@@ -215,6 +216,8 @@ Deploy all three services inside the **same Railway project** — only `lowpass`
     │   ├── PushSettingsCard.tsx        # PWA install & Web Push subscription controls
     │   └── LoginGate.tsx               # Optional password gate
     └── lib/
+        ├── clustering.ts               # Cross-source story clustering & multi-topic roundup splitting
+        ├── briefing.ts                 # Fresh article selection & cross-day briefing deduplication
         ├── gemini.ts                   # Gemini client, briefing, deep dive & profile refinement
         ├── newscope.ts                 # Newscope HTML/REST client (UTF-8-safe profile sync)
         ├── rsshub.ts                   # RSSHub Radar matcher & cached catalog search
